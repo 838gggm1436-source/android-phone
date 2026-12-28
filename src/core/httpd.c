@@ -25,6 +25,7 @@
 #define IDLE_SEC (15 * 60)
 #define MAX_REQ 8192     /* a request line and its headers (a pasted link can be long); anything longer is not one of ours */
 #define MAX_CONN 8
+#define M3U_MAX (2 * 1024 * 1024)   /* a commentary list file sent from the phone */
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static int alive, stopReq, nconn; static double deadline;
@@ -33,6 +34,9 @@ static struct { int seq; char text[2100]; } typed; static struct { int seq; char
 static struct { int seq; char url[2100]; } plink; /* a playback link sent from the page: the TV plays it at once */
 static unsigned hits;
 static int (*keyFn)(const char *key), (*traktFn)(const char *key), (*tsFn)(const char *key);
+static int (*iptvFn)(const char *s, const char *u, const char *p);
+static int (*m3uFn)(const char *url, const char *token);
+static int (*m3uUpFn)(const char *data, size_t n);
 
 /* the pages speak the app's language: its translations of these, taken when a screen asks for the server
    (the server thread never reads the dictionaries, which a language change rebuilds) */
@@ -41,7 +45,7 @@ static const char *PK[] = { "Search on TV", "Search on your TV", "What you type 
   "API key", "Save", "Checking\xe2\x80\xa6", "Saved. You can close this page.", "TMDB didn\xe2\x80\x99t accept this key.",
   "Ratings and reviews", "Ratings and reviews from Trakt", "Paste your Trakt Client ID. To get one:", "open", "sign in, then Settings \xe2\x80\xba Your API Apps \xe2\x80\xba New Application. Any name; as the redirect URI paste",
   "then Save and copy the Client ID.", "Client ID", "Trakt didn\xe2\x80\x99t accept this id.", "This code has changed. Scan the code on your TV again.",
-  "Report a bug / Share logs", "Add a note (optional)" };
+  "Report a bug / Share logs", "Add a note (optional)", "IPTV account (Xtream)", "Server", "User name", "Password", "Fill in all three fields", "Commentary list", "Token (optional)", "Add the list" };
 #define NPK (int)(sizeof PK / sizeof PK[0])
 static struct { char lang[8]; int rtl; char *t[NPK]; } str;
 
@@ -184,20 +188,62 @@ static void note_page(Buf *b) {
     "var d=document.body;d.classList.remove(\"go\");void d.offsetWidth;d.classList.add(\"go\");"
     "x.onload=function(){s.textContent="); js(b, pt("Sent")); b_s(b, ";};x.onerror=function(){s.textContent="); js(b, pt("Can\xe2\x80\x99t reach the TV")); b_s(b, ";};x.send();}"
     "setTimeout(function(){document.body.classList.add(\"go\");},250);q.addEventListener(\"input\",function(){clearTimeout(t);t=setTimeout(send,300);});</script></body></html>"); }
+static void iptv_page(Buf *b) {
+  head(b, pt("IPTV account (Xtream)")); b_s(b, "<h1>"); hx(b, pt("IPTV account (Xtream)")); b_s(b, "</h1><p>"); hx(b, pt("It stays on this device only.")); b_s(b, "</p>");
+  static const char *ids[3] = { "s", "u", "p" }, *ph[3] = { "Server", "User name", "Password" };
+  for (int i = 0; i < 3; i++) { b_s(b, "<input id=\""); b_s(b, ids[i]); b_s(b, "\" dir=\"ltr\" style=\"margin-top:12px\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\""); if (i == 2) b_s(b, " type=\"password\""); b_s(b, " placeholder=\""); hx(b, pt(ph[i])); b_s(b, "\">"); }
+  b_s(b, "<button id=\"b\">"); hx(b, pt("Save")); b_s(b, "</button><small id=\"m\"></small><script>"
+    "function v(i){return document.getElementById(i).value}var m=document.getElementById(\"m\");document.getElementById(\"b\").onclick=function(){var x=new XMLHttpRequest();"
+    "x.open(\"GET\",location.pathname+\"/set?s=\"+encodeURIComponent(v(\"s\").trim())+\"&u=\"+encodeURIComponent(v(\"u\").trim())+\"&p=\"+encodeURIComponent(v(\"p\")));"
+    "x.onload=function(){m.textContent=x.status===204?"); js(b, pt("Saved. You can close this page.")); b_s(b, ":"); js(b, pt("Fill in all three fields")); b_s(b, ";};"
+    "x.onerror=function(){m.textContent="); js(b, pt("Can\xe2\x80\x99t reach the TV")); b_s(b, ";};x.send();};</script></body></html>");
+}
+static long hdr_len(const char *req) {   /* the Content-Length of a request (0 when it has none) */
+  for (const char *p = req; *p; p++) if ((p == req || p[-1] == '\n') && !strncasecmp(p, "content-length:", 15)) return atol(p + 15);
+  return 0;
+}
+static void m3u_page(Buf *b) {
+  head(b, pt("Commentary list")); b_s(b, "<h1>"); hx(b, pt("Commentary list")); b_s(b, "</h1><p>"); hx(b, pt("It stays on this device only.")); b_s(b, "</p>");
+  b_s(b, "<input id=\"l\" dir=\"ltr\" inputmode=\"url\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"https://\xe2\x80\xa6.m3u\">");
+  b_s(b, "<input id=\"t\" dir=\"ltr\" style=\"margin-top:12px\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\""); hx(b, pt("Token (optional)")); b_s(b, "\">");
+  b_s(b, "<input id=\"f\" type=\"file\" accept=\".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain\" style=\"margin-top:12px\">");
+  b_s(b, "<button id=\"b\">"); hx(b, pt("Add the list")); b_s(b, "</button><small id=\"m\"></small><script>"
+    "function v(i){return document.getElementById(i).value.trim()}var m=document.getElementById(\"m\");document.getElementById(\"b\").onclick=function(){var x=new XMLHttpRequest(),f=document.getElementById(\"f\").files[0];"
+    "x.onload=function(){m.textContent=x.status===204?"); js(b, pt("Saved. You can close this page.")); b_s(b, ":"); js(b, pt("That is not a playback link")); b_s(b, ";};"
+    "x.onerror=function(){m.textContent="); js(b, pt("Can\xe2\x80\x99t reach the TV")); b_s(b, ";};"
+    "if(f){if(f.size>2097152){m.textContent=\"2 MB max\";return}x.open(\"POST\",location.pathname+\"/up\");x.send(f);}"
+    "else{x.open(\"GET\",location.pathname+\"/set?l=\"+encodeURIComponent(v(\"l\"))+\"&t=\"+encodeURIComponent(v(\"t\")));x.send();}};</script></body></html>");
+}
+
 static void handle(int fd) {
   char req[MAX_REQ + 1]; size_t got = 0;
   while (got < MAX_REQ) { ssize_t r = recv(fd, req + got, MAX_REQ - got, 0); if (r <= 0) break; got += (size_t)r; req[got] = 0; if (strstr(req, "\r\n\r\n") || strstr(req, "\n\n")) break; }
   req[got] = 0;
   char *sp1 = strchr(req, ' '), *sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;
-  if (!sp1 || !sp2 || strncmp(req, "GET ", 4)) { reply(fd, 404, NULL, NULL, 0); return; }
+    int isPost = !strncmp(req, "POST ", 5);
+  if (!sp1 || !sp2 || (strncmp(req, "GET ", 4) && !isPost)) { reply(fd, 404, NULL, NULL, 0); return; }
+  char *hdrEnd = strstr(req, "\r\n\r\n"); size_t bodyOff = hdrEnd ? (size_t)(hdrEnd - req) + 4 : got; long clen = isPost ? hdr_len(req) : 0;
   *sp2 = 0; char *target = sp1 + 1, *q = strchr(target, '?'); if (q) *q++ = 0;
   /* /t/<token>, then nothing, /q, /tmdb, /tmdb/set, /trakt or /trakt/set */
   const char *rest = NULL;
   if (!strncmp(target, "/t/", 3) && strlen(target) >= 19 && !strncmp(target + 3, tok, 16)) {
     rest = target + 19;
-    if (*rest && strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts") && strcmp(rest, "/ts/set") && strcmp(rest, "/note") && strcmp(rest, "/note/set")) rest = NULL; }
+    if (*rest && strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts") && strcmp(rest, "/ts/set") && strcmp(rest, "/note") && strcmp(rest, "/note/set") && strcmp(rest, "/log") && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/set") && strcmp(rest, "/m3u") && strcmp(rest, "/m3u/set") && strcmp(rest, "/m3u/up")) rest = NULL; }
   if (!rest) { if (!strncmp(target, "/t/", 3) || !strcmp(target, "/")) { Buf b = { 0 }; pthread_mutex_lock(&mu); stale_page(&b); pthread_mutex_unlock(&mu); reply(fd, 404, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p); } else reply(fd, 404, NULL, NULL, 0); return; }
-  if (strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts/set") && strcmp(rest, "/note/set")) { pthread_mutex_lock(&mu); hits++; pthread_mutex_unlock(&mu); } /* a code was opened */
+  if (strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts/set") && strcmp(rest, "/note/set") && strcmp(rest, "/log") && strcmp(rest, "/iptv/set") && strcmp(rest, "/m3u/set") && strcmp(rest, "/m3u/up")) { pthread_mutex_lock(&mu); hits++; pthread_mutex_unlock(&mu); } /* a code was opened */
+  if (isPost && strcmp(rest, "/m3u/up")) { reply(fd, 404, NULL, NULL, 0); return; }
+  if (!strcmp(rest, "/m3u/up")) {   /* a commentary list file sent from the phone: its bytes are the request's body */
+    if (!isPost || clen <= 0 || clen > M3U_MAX) { reply(fd, 400, NULL, NULL, 0); return; }
+    char *body = malloc((size_t)clen + 1); if (!body) { reply(fd, 400, NULL, NULL, 0); return; }
+    size_t have = got > bodyOff ? got - bodyOff : 0; if (have > (size_t)clen) have = (size_t)clen;
+    memcpy(body, req + bodyOff, have);
+    while (have < (size_t)clen) { ssize_t r = recv(fd, body + have, (size_t)clen - have, 0); if (r <= 0) break; have += (size_t)r; }
+    body[have] = 0;
+    pthread_mutex_lock(&mu); int (*ufn)(const char *, size_t) = m3uUpFn; pthread_mutex_unlock(&mu);
+    int ok = have == (size_t)clen && ufn && ufn(body, have);
+    free(body); reply(fd, ok ? 204 : 400, NULL, NULL, 0); return; }
+  if (!strcmp(rest, "/m3u/set")) { char l[2100], t[300]; qparam(q, "l", l, sizeof l); qparam(q, "t", t, sizeof t); pthread_mutex_lock(&mu); int (*fn)(const char *, const char *) = m3uFn; pthread_mutex_unlock(&mu); reply(fd, fn && fn(l, t) ? 204 : 400, NULL, NULL, 0); return; }
+  if (!strcmp(rest, "/iptv/set")) { char s[300], u[200], p[200]; qparam(q, "s", s, sizeof s); qparam(q, "u", u, sizeof u); qparam(q, "p", p, sizeof p); pthread_mutex_lock(&mu); int (*fn)(const char *, const char *, const char *) = iptvFn; pthread_mutex_unlock(&mu); reply(fd, fn && fn(s, u, p) ? 204 : 400, NULL, NULL, 0); return; }
   if (!strcmp(rest, "/ts/set")) { char key[1024]; qparam(q, "key", key, sizeof key); pthread_mutex_lock(&mu); int (*fn)(const char *) = tsFn; pthread_mutex_unlock(&mu); reply(fd, fn && fn(key) ? 204 : 400, NULL, NULL, 0); return; }
   if (!strcmp(rest, "/tmdb/set") || !strcmp(rest, "/trakt/set")) {
     char key[1024]; qparam(q, "key", key, sizeof key);
@@ -214,8 +260,20 @@ static void handle(int fd) {
     char raw[4200], t[2100]; qparam(q, "text", raw, sizeof raw); clean_text(raw, t, sizeof t);
     pthread_mutex_lock(&mu); typed.seq++; snprintf(typed.text, sizeof typed.text, "%s", t); pthread_mutex_unlock(&mu);
     reply(fd, 204, NULL, NULL, 0); return; }
+  if (!strcmp(rest, "/log")) { /* debugging: the app's own log, only the subtitle / player lines, the last 100 KB */
+    extern const char *applog_file_path(void);
+    FILE *lf = fopen(applog_file_path(), "rb"); char *out = malloc(131072); size_t on = 0; out[0] = 0;
+    if (lf) { fseek(lf, 0, SEEK_END); long sz = ftell(lf); long from = sz > (2L << 20) ? sz - (2L << 20) : 0; fseek(lf, from, SEEK_SET);
+      char *buf = malloc((size_t)(sz - from) + 1); size_t g = fread(buf, 1, (size_t)(sz - from), lf); buf[g] = 0; fclose(lf);
+      for (char *ln = buf; ln && *ln; ) { char *nl = strchr(ln, '\n'); if (nl) *nl = 0;
+        if (strstr(ln, "[mkv]") || strstr(ln, "[subs]") || strstr(ln, "[player]") || strstr(ln, "[video]") || strstr(ln, "[net]")) { size_t l = strlen(ln); if (l > 400) l = 400;
+          if (on + l + 2 > 100000) { size_t cut = on / 2; char *nx = memchr(out + cut, '\n', on - cut); cut = nx ? (size_t)(nx - out) + 1 : cut; memmove(out, out + cut, on - cut); on -= cut; }
+          memcpy(out + on, ln, l); on += l; out[on++] = '\n'; }
+        ln = nl ? nl + 1 : NULL; }
+      free(buf); }
+    reply(fd, 200, "Content-Type: text/plain; charset=utf-8\r\n", out, on); free(out); return; }
   Buf b = { 0 };
-  pthread_mutex_lock(&mu); if (!strcmp(rest, "/tmdb")) tmdb_page(&b); else if (!strcmp(rest, "/trakt")) trakt_page(&b); else if (!strcmp(rest, "/ts")) ts_page(&b); else if (!strcmp(rest, "/note")) note_page(&b); else search_page(&b); pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); if (!strcmp(rest, "/tmdb")) tmdb_page(&b); else if (!strcmp(rest, "/trakt")) trakt_page(&b); else if (!strcmp(rest, "/ts")) ts_page(&b); else if (!strcmp(rest, "/note")) note_page(&b); else if (!strcmp(rest, "/iptv")) iptv_page(&b); else if (!strcmp(rest, "/m3u")) m3u_page(&b); else search_page(&b); pthread_mutex_unlock(&mu);
   reply(fd, 200, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p);
 }
 static void *conn_main(void *arg) {
@@ -311,3 +369,8 @@ unsigned httpd_hits(void) { pthread_mutex_lock(&mu); unsigned h = hits; pthread_
 void httpd_set_key_handler(int (*fn)(const char *key)) { pthread_mutex_lock(&mu); keyFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_trakt_handler(int (*fn)(const char *key)) { pthread_mutex_lock(&mu); traktFn = fn; pthread_mutex_unlock(&mu); }
 void httpd_set_ts_handler(int (*fn)(const char *key)) { pthread_mutex_lock(&mu); tsFn = fn; pthread_mutex_unlock(&mu); }
+
+void httpd_set_iptv_handler(int (*fn)(const char *s, const char *u, const char *p)) { pthread_mutex_lock(&mu); iptvFn = fn; pthread_mutex_unlock(&mu); }
+
+void httpd_set_m3u_handler(int (*fn)(const char *url, const char *token)) { pthread_mutex_lock(&mu); m3uFn = fn; pthread_mutex_unlock(&mu); }
+void httpd_set_m3u_upload_handler(int (*fn)(const char *data, size_t n)) { pthread_mutex_lock(&mu); m3uUpFn = fn; pthread_mutex_unlock(&mu); }

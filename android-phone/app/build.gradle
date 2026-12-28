@@ -10,6 +10,31 @@ if (hasKeys) {
     keyPropsFile.withInputStream { keyProps.load(it) }
 }
 
+def releaseCertSha256 = ''
+if (hasKeys) {
+    try {
+        def ksFile = file(keyProps.getProperty('storeFile'))
+        def ksPass = keyProps.getProperty('storePassword').toCharArray()
+        def alias = keyProps.getProperty('keyAlias')
+        def ks = null
+        for (type in [java.security.KeyStore.getDefaultType(), 'PKCS12', 'JKS']) {
+            try {
+                def candidate = java.security.KeyStore.getInstance(type)
+                ksFile.withInputStream { candidate.load(it, ksPass) }
+                ks = candidate
+                break
+            } catch (ignored) { /* try next keystore type */ }
+        }
+        def cert = ks?.getCertificate(alias)
+        if (cert != null) {
+            def digest = java.security.MessageDigest.getInstance('SHA-256').digest(cert.getEncoded())
+            releaseCertSha256 = digest.collect { String.format('%02x', it) }.join()
+        }
+    } catch (Exception e) {
+        logger.warn("could not read the signing cert to pin for TamperCheck: $e.message")
+    }
+}
+
 android {
     namespace 'app.stremioorigin.phone'
     compileSdk 36
@@ -18,8 +43,10 @@ android {
         applicationId 'app.stremioorigin.phone'
         minSdk 24
         targetSdk 35
-        versionCode 10202 /* x*10000 + y*100 + z: always above the last (the train: 1.2) */
-        versionName '1.2.2'
+        def ver = System.getenv('SB_VERSION') ?: new groovy.json.JsonSlurper().parse(file('../../pkg/appinfo.json')).version
+        def p = ver.tokenize('.').collect { it as int }
+        versionName ver
+        versionCode p[0] * 10000 + p[1] * 100 + p[2]
     }
 
     compileOptions {
@@ -38,16 +65,22 @@ android {
         }
     }
 
+    buildFeatures { buildConfig true }
+
     buildTypes {
         /* the builds put on a phone by hand wear the release key too: one signature for every build, so an installed
            test build takes the published releases through the app's own updater (Android refuses another signature) */
         debug {
+            resValue 'bool', 'dev_hooks', 'true'
+            buildConfigField 'String', 'EXPECTED_CERT_SHA256', '""'
             if (hasKeys) {
                 signingConfig signingConfigs.release
             }
         }
         release {
             minifyEnabled false
+            resValue 'bool', 'dev_hooks', System.getenv('SB_DEVHOOKS') == '1' ? 'true' : 'false'
+            buildConfigField 'String', 'EXPECTED_CERT_SHA256', "\"${releaseCertSha256}\""
             if (hasKeys) {
                 signingConfig signingConfigs.release
             }
@@ -74,4 +107,15 @@ android {
 dependencies {
     /* the video engine: libVLC from VLC for Android (LGPL 2.1+), unmodified */
     implementation 'org.videolan.android:libvlc-all:3.7.7'
+    /* secondary commentary audio player & time-shift / AutoSync engine (Media3 ExoPlayer + FFmpeg) */
+    def media3 = '1.8.0'
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-exoplayer-dash:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:$media3+1"
+    /* QR code on the activation screen */
+    implementation 'com.google.zxing:core:3.5.3'
+    /* EncryptedSharedPreferences for tamper-evident license cache */
+    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
 }

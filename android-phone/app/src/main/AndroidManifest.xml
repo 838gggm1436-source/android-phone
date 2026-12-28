@@ -20,6 +20,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- downloads into a folder the user picks on the phone: older Androids ask for writing, newer ones for all files -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
@@ -28,13 +29,24 @@
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
 
     <application
-        android:label="Stremio Origin"
+        android:largeHeap="true"
+        android:appCategory="video"
+        android:isGame="false"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:requestLegacyExternalStorage="true"
         android:hardwareAccelerated="true"
         android:theme="@style/Theme.Origin">
+
+        <activity
+            android:name="app.stremioorigin.phone.LicenseActivity"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name="app.stremioorigin.phone.MainActivity"
@@ -55,7 +67,7 @@
         <!-- playing on a TV: its controls in a media notification and on the lock screen -->
         <service android:name=".CastService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <!-- the downloaded update, read by the system's installer (ApkProvider) -->
-        <provider android:name="app.stremioorigin.phone.ApkProvider" android:authorities="app.stremioorigin.phone.apk" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name="app.stremioorigin.phone.ApkProvider" android:authorities="${applicationId}.apk" android:exported="false" android:grantUriPermissions="true" />
         <!-- the app opens again after an update it started itself (UpdatedReceiver) -->
         <receiver android:name="app.stremioorigin.phone.UpdatedReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>

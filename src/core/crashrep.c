@@ -262,7 +262,7 @@ static char *make_body(char code[5]) {
   char *t = read_file(pendTxt, NULL); if (!t) return NULL;
   size_t n = strlen(t) + 3200; char *all = malloc(n); if (!all) { free(t); return NULL; }
   char ctx[2600]; crash_context(t, ctx, sizeof ctx);
-  snprintf(all, n, "Stremio Origin %s report\napp %s (build %.12s) %s %s\n%s\nsignature %s\n%s\n== the %s ==\n%s", kind, update_current(), applog_build_id(), PLATFORM, ARCH, plat_device_name(), sig, ctx, kind, t); free(t);
+  snprintf(all, n, "F1 %s report\napp %s (build %.12s) %s %s\n%s\nsignature %s\n%s\n== the %s ==\n%s", kind, update_current(), applog_build_id(), PLATFORM, ARCH, plat_device_name(), sig, ctx, kind, t); free(t);
   char *s = logscrub_share(all); free(all); if (!s) return NULL;
   unsigned char pub[65]; char *sealed = NULL;
   if (logseal_code(code) && logseal_unb64(applog_pubkey(), pub, sizeof pub) == 65) sealed = logseal_seal(code, pub, s, strlen(s));
@@ -464,9 +464,15 @@ static void *stats_job(void *arg) { (void)arg; plat_thread_background(19); /* (t
   const char *b = s2 ? s2 : body; int status = net_post_sync(stats_url(), hp, b, strlen(b), 15000);
   int gone = (status >= 200 && status < 300) || (status >= 400 && status < 500 && status != 429);
   fprintf(stderr, "[stats] today's device report: %d%s\n", status, status >= 200 && status < 300 ? " (taken)" : gone ? " (refused: let go)" : " (kept for later)");
+<<<<<<< PHONE
   if (gone) { unlink(statsPath); __sync_synchronize(); perfSent = 1; } /* (the day noted by stats_tick, on the main thread: the store is the main thread's alone; written from here, it raced the app's own settings and broke the heap: aborts in malloc and free anywhere) */
   free(s2); free(body); statsBusy = 0; return NULL; }
 static void stats_tick(void) { if (perfSent) { perfSent = 0; perf_reset(); char day[16]; stats_today(day, sizeof day); if (!strcmp(store_get("statsSent", ""), day)) store_set("statsExtra", day); else store_set("statsSent", day); } /* (one a day, and one low frame rate's beyond it) */ double t = SDL_GetTicks() / 1000.0; static double lastTry = -1e9; static double W = -1; if (W < 0) W = getenv("SB_STATS_DELAY") ? atof(getenv("SB_STATS_DELAY")) : 300; /* (development: a shorter wait) */
+=======
+  if (gone) { unlink(statsPath); __sync_synchronize(); perfSent = 1; } /* (the day noted by stats_tick, on the main thread: the store is the main thread's alone; written from here, it raced the app's own settings and broke the heap: aborts in malloc and free anywhere, often inside the TLS library. From the phone session's 49edfcc8) */ /* (one a day, and one low frame rate's beyond it) */
+  free(s2); free(body); statsBusy = 0; return NULL; }
+static void stats_tick(void) { if (perfSent) { perfSent = 0; perf_reset(); char day[16]; stats_today(day, sizeof day); if (!strcmp(store_get("statsSent", ""), day)) store_set("statsExtra", day); else store_set("statsSent", day); } /* (one a day, and one low frame rate's beyond it: noted here, on the main thread) */ double t = SDL_GetTicks() / 1000.0; static double lastTry = -1e9; static double W = -1; if (W < 0) W = getenv("SB_STATS_DELAY") ? atof(getenv("SB_STATS_DELAY")) : 300; /* (development: a shorter wait) */
+>>>>>>> TV
   if (statsBusy || t - lastTry < W || (statsAt > 0 && t - statsAt < W) || t - startTicks / 1000.0 < (W < 60 ? W : 60)) return; /* (5 minutes after a film closed, a minute after a start; tried again at most every 5 minutes) */
   if (!stats_url()[0] || !stats_on() || !notice_seen() || player_busy()) return; /* (nothing while a film plays) */
   stats_path(); struct stat st; if (!statsPath[0] || stat(statsPath, &st)) return;

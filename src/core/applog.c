@@ -420,7 +420,7 @@ static char *rescrub(const char *s) { const char *t = s; if (t[0] >= '0' && t[0]
   return !strncmp(t, "[crash] ", 8) ? strdup(s) : logscrub_line(s); }
 char *applog_bundle(void) {
   Buf b = { 0 }; char ts[32], l[512]; iso_now(ts);
-  snprintf(l, sizeof l, "Stremio Origin logs - %s\n", ts); b_add(&b, l);
+  snprintf(l, sizeof l, "F1 logs - %s\n", ts); b_add(&b, l);
 #if defined(__ANDROID__) && defined(SB_GITREV)
   snprintf(l, sizeof l, "app %s %s (build %s)", SB_APP_ID, update_current(), SB_GITREV); b_add(&b, l); /* (the build its crash addresses belong to: dist/dbg/<build>) */
 #else
@@ -604,3 +604,5 @@ int applog_share_start(void) {
 int applog_share_state(char *out, size_t cap) {
   pthread_mutex_lock(&mu); int st = SH.state; if (out) snprintf(out, cap, "%s", SH.out); pthread_mutex_unlock(&mu); return st;
 }
+
+const char *applog_file_path(void) { return filePath; }

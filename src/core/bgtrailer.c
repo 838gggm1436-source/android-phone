@@ -71,10 +71,14 @@ static void try_start(const BgtView *v) {
 void bgt_tick(const BgtView *v) {
   double t = now_s();
   if (st == S_GONE && t >= hiddenAt && (v->idle >= 0.7f || t - hiddenAt >= 4)) { st = S_OFF; if (H.unload) H.unload(H.ud); }
+  static char seen[SB_ID]; static double title_since;
+  const char *fid = v->focused ? v->focused->id : "";
+  if (strcmp(fid, seen)) { snprintf(seen, sizeof seen, "%s", fid); title_since = t; if (idleOn) { idleOn = 0; stop_soft(); } }
   if (t - lastCheck < 1) return;
   lastCheck = t;
   if (st == S_LOAD && t - loadAt > 12) step_down("not started after 12 s"); /* (a sharp one the link can't bring in time) */
-  int idle = v->idle > (v->wait > 0 ? v->wait : 5) && v->browsing && v->focused && !v->blocked;
+  float wait = v->wait > 0 ? v->wait : 5;
+  int idle = v->idle > wait && t - title_since >= wait && v->browsing && v->focused && !v->blocked;
   if (idle && !idleOn) { idleOn = 1; try_start(v); }
   else if (!idle && idleOn) { if (st == S_LOAD || st == S_SHOW) fprintf(stderr, "[btr] stop: idle %.1f s, board %d, focused %d, blocked %d\n", v->idle, v->browsing, v->focused != NULL, v->blocked); idleOn = 0; stop_soft(); }
 }

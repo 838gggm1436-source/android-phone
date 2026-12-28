@@ -1,6 +1,7 @@
 /* The streams sheet: an opaque side sheet from the right edge with soft leading corners and a shadow over the page's
    glass, a sentence-case heading, calm rows and the gliding accent highlight under the focus. */
 #include "screens/livehub.h"
+#include "core/theme.h"
 #include "screens/player.h"
 #include "screens/streams.h"
 #include <SDL2/SDL.h>
@@ -336,7 +337,7 @@ static void draw(void) {
     if (is_ep_list()) { Item it = ep_item(); int on = lib_is_marked_watched(&it), f = S.zone == 2; const char *lb = T(on ? "Watched" : "Mark as watched"); /* its Watched pill */
       float th = text_line_height(24), h = 40, w = 36 + 10 + text_width(lb, 21, 600, 0) + 22, px = rtl ? lx - ew - 20 - w : lx + ew + 20, py = y + th / 2 - h / 2, nx = f ? nudge_x(&S.nudge) : 0;
       hit_add(px, py, w, h, NULL, ep_act, 0, 0); gfx_offset_push(nx, 0);
-      if (f) { gfx_rrect(px, py, w, h, h / 2, ACC | 0xff000000u);  } else { gfx_rrect(px, py, w, h, h / 2, on ? acc_a(0.4f) : WHITE_A(20)); gfx_ring(px, py, w, h, h / 2, 1, WHITE_A(46)); }
+      if (f && ui_new()) ui_glass_pill(px, py, w, h, h / 2, 1); else if (f) { gfx_rrect(px, py, w, h, h / 2, ACC | 0xff000000u);  } else { gfx_rrect(px, py, w, h, h / 2, on ? acc_a(0.4f) : WHITE_A(20)); gfx_ring(px, py, w, h, h / 2, 1, WHITE_A(46)); }
       uint32_t fg = f ? ACC_FG : WHITE_A(240); icon_draw(on ? "check" : "eye", rtl ? px + w - 14 - 24 : px + 14, py + 8, 24, fg); text_draw(lb, rtl ? px + w - 46 : px + 46, py + (h - text_line_height(21)) / 2, 21, 600, fg, 0, 0, al);
       gfx_offset_pop(); } }
   if (S.nchips > 1) draw_chip_row(x0, CHIPS_Y, rtl);

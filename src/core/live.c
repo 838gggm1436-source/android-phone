@@ -1,4 +1,8 @@
+<<<<<<< PHONE
 #include <strings.h>
+=======
+#include "core/iptv.h"
+>>>>>>> TV
 #include "core/live.h"
 #include "core/app.h"
 #include "core/i18n.h"
@@ -19,19 +23,20 @@
 int live_type(const char *type) { return type && (!strcmp(type, "tv") || !strcmp(type, "channel")); }
 
 /* ---- the channels: every live catalog's list ---- */
-#define MAXCAT 64
+#define MAXCAT 1000 /* live catalogs kept (the IPTV account offers up to 500 categories and a "More") */
 /* a channel kept small (thousands of them: a full card's fields would be megabytes), made into a card when it is used */
 static struct { CatalogDef def; LiveCh *ch; int n, cap, skip; } cats[MAXCAT]; /* skip: where the next page starts */ static int ncat; static unsigned catGen; static double catAt = -1e9;
 static double now_s(void) { return SDL_GetTicks() / 1000.0; }
-#define MAXCH 1000 /* channels kept per catalog */
+#define MAXCH 60000 /* channels kept per catalog (grown only as far as the answer needs) */
 static void ch_of(const Item *it, LiveCh *c) { snprintf(c->id, sizeof c->id, "%s", it->id); snprintf(c->type, sizeof c->type, "%s", it->type); snprintf(c->name, sizeof c->name, "%s", it->name);
   snprintf(c->logo, sizeof c->logo, "%s", it->logo); snprintf(c->poster, sizeof c->poster, "%s", it->poster[0] ? it->poster : it->background); }
 void live_item(const LiveCh *c, Item *it) { memset(it, 0, sizeof *it); snprintf(it->id, sizeof it->id, "%s", c->id); snprintf(it->type, sizeof it->type, "%s", c->type[0] ? c->type : "tv"); snprintf(it->name, sizeof it->name, "%s", c->name);
   snprintf(it->logo, sizeof it->logo, "%s", c->logo); snprintf(it->poster, sizeof it->poster, "%s", c->poster); snprintf(it->background, sizeof it->background, "%s", c->poster); }
-static void *ctok(int k) { return (void *)(uintptr_t)(((uintptr_t)(catGen & 0x3ffffff) << 6) | (uintptr_t)k); }
-static int cok(void *ud, int *k) { uintptr_t t = (uintptr_t)ud; *k = (int)(t & 63); return (unsigned)(t >> 6) == (catGen & 0x3ffffff) && *k < ncat; }
+static void *ctok(int k) { return (void *)(uintptr_t)(((uintptr_t)(catGen & 0x3fffff) << 10) | (uintptr_t)k); } /* 10 bits for the catalog (up to 1023), 22 for the generation: fits a 32-bit pointer too */
+static int cok(void *ud, int *k) { uintptr_t t = (uintptr_t)ud; *k = (int)(t & 1023); return (unsigned)(t >> 10) == (catGen & 0x3fffff) && *k < ncat; }
+static unsigned movedRev; /* تزيد فقط عندما تنتقل قنوات معروضة من مكانها في الذاكرة */
 static int cat_add(int i, const ItemList *l) { /* the answer's channels, each once; how many were new */
-  int add = 0; if (cats[i].n + l->n > cats[i].cap) { int nc = cats[i].n + l->n + 64; if (nc > MAXCH) nc = MAXCH; LiveCh *g = realloc(cats[i].ch, sizeof(LiveCh) * (size_t)nc); if (!g) return 0; cats[i].ch = g; cats[i].cap = nc; }
+  int add = 0; if (cats[i].n + l->n > cats[i].cap) { int nc = cats[i].n + l->n + 64; if (nc > MAXCH) nc = MAXCH; LiveCh *was = cats[i].ch, *g = realloc(was, sizeof(LiveCh) * (size_t)nc); if (!g) return 0; if (was && g != was) movedRev++; cats[i].ch = g; cats[i].cap = nc; }
   /* each once: the ids already there in a hash (every one against every one was 250 000 comparisons for a page of 500) */
   int hn = 64; while (hn < (cats[i].n + l->n) * 2) hn <<= 1; int *H = malloc(sizeof(int) * (size_t)hn); if (!H) return 0; for (int k = 0; k < hn; k++) H[k] = -1;
   #define CH_H(s) ({ unsigned hh = 2166136261u; for (const char *q = (s); *q; q++) hh = (hh ^ (unsigned char)*q) * 16777619u; (int)(hh & (unsigned)(hn - 1)); })
@@ -53,18 +58,22 @@ static void on_cat(ItemList *l, int cached, void *ud) {
   int got = l->total > l->n ? l->total : l->n; cats[i].n = 0; cat_add(i, l); itemlist_free(l); cats[i].skip = got;
   (void)cached; if (cats[i].def.skip && got) sb_catalog_page(&cats[i].def, cats[i].skip, on_page, ctok(i)); /* its next pages (the cached copy too: a fresh one comes only when it differs) */
 }
+static int askNext; /* the next catalog to ask for: a few at a time, never all at once */
+static void ask_tick(void) { static double at; if (askNext >= ncat || now_s() - at < 0.1) return; at = now_s();
+  for (int j = 0; j < 2 && askNext < ncat; j++, askNext++) sb_catalog_url(cats[askNext].def.url, cats[askNext].def.type, MAXCH, on_cat, ctok(askNext)); }
 void live_refresh(int force) {
-  static CatalogDef all[128]; static unsigned lastSig; int n = sb_home_defs(all, 128), k = 0;
+  static CatalogDef all[1024]; static unsigned lastSig; int n = sb_home_defs(all, 1024), k = 0;
   unsigned sig = 2166136261u; for (int i = 0; i < n; i++) if (live_type(all[i].type)) for (const char *p = all[i].url; *p; p++) sig = (sig ^ (unsigned char)*p) * 16777619u; /* (the live catalogs the addons offer now) */
-  if (!force && now_s() - catAt < 600 && sig == lastSig) return; /* (asked again every 10 minutes, or at once when the addons changed: one turned off or removed takes its channels with it) */
+  if (!force && now_s() - catAt < 6 * 3600 && sig == lastSig) return; /* (asked again every 10 minutes, or at once when the addons changed: one turned off or removed takes its channels with it) */
   lastSig = sig; catAt = now_s(); catGen++;
   for (int i = 0; i < n && k < MAXCAT; i++) if (live_type(all[i].type)) {
     if (k >= ncat || strcmp(cats[k].def.url, all[i].url)) cats[k].n = 0;
-    cats[k].def = all[i]; if (ncat < k + 1) ncat = k + 1; /* (a cached answer comes back at once, inside the call) */ sb_catalog_url(all[i].url, all[i].type, 500, on_cat, ctok(k)); k++; }
-  for (int i = k; i < ncat; i++) { free(cats[i].ch); memset(&cats[i], 0, sizeof cats[i]); }
-  ncat = k;
+    cats[k].def = all[i]; if (ncat < k + 1) ncat = k + 1; /* (a cached answer comes back at once, inside the call) */ k++; }
+  for (int i = k; i < ncat; i++) { if (cats[i].ch) movedRev++; free(cats[i].ch); memset(&cats[i], 0, sizeof cats[i]); }
+  ncat = k; askNext = 0;
 }
 int live_catalogs(void) { return ncat; }
+unsigned live_rev(void) { return movedRev; }
 int live_catalog(int i, const char **title, const LiveCh **ch) { if (i < 0 || i >= ncat) return -1; if (title) *title = cats[i].def.title; if (ch) *ch = cats[i].ch; return cats[i].n; }
 
 /* ---- recent and pinned (kept on this TV: liveRecent, livePins; each an entry with what a card needs) ---- */
@@ -80,7 +89,7 @@ static void put_first(const char *key, const Item *it, int max) { /* the entry t
   store_set_node(key, n); }
 static void take_out(const char *key, const char *id) { cJSON *a = list_of(key); if (!a) return; int i = index_in(a, id); if (i < 0) return; cJSON *n = cJSON_Duplicate(a, 1); cJSON_DeleteItemFromArray(n, i); store_set_node(key, n); }
 int live_pinned(const char *id) { cJSON *a = list_of("livePins"); return a && index_in(a, id) >= 0; }
-void live_pin(const Item *it, int on) { if (on) put_first("livePins", it, 30); else take_out("livePins", it->id); }
+void live_pin(const Item *it, int on) { if (on) put_first("livePins", it, 100); else take_out("livePins", it->id); }
 void live_forget(const char *id) { take_out("liveRecent", id); take_out("livePins", id); }
 static void played(const Item *it) { put_first("liveRecent", it, 30); }
 int live_used(void) {
@@ -214,12 +223,22 @@ static int seg_ok(const char *pl, const char *plUrl, const char *hdrs) {
   Probe *r = malloc(sizeof *r); if (!r) return 1; int got = fetch(abs, hdrs, r, 2048), ok = got && media_kind(r->b, r->n) > 0; if (!got) why_http("segment", r); else if (!ok) snprintf(whyNo, WHY_N, "segment is not media"); free(r); return ok; /* (a page or an error text in its place: no) */
 }
 /* a stream sends a picture: a media playlist whose newest segment is media; a master one: one of its first three
+<<<<<<< PHONE
    variants that is (one dead rendition no longer condemns the others); any other body that is not text nor a radio's
    sound alone */
 static int works_try(const Stream *s);
 static int works(const Stream *s) { probeUnsure = 0; int ok = works_try(s); return ok ? 1 : probeUnsure ? -1 : 0; } /* 1 a picture, 0 none, -1 could not tell */
 static int works_try(const Stream *s) {
   if (!strncmp(s->url, "ytid:", 5)) return 1; /* (YouTube: played by its own way) */
+=======
+   variants that is (one dead rendition no longer condemns the others); any other body that is not text */
+static int works(const Stream *s) {
+  if (!strncmp(s->url, "ytid:", 5)) return 1; /* (YouTube: played by the TV's own way) */
+  /* the IPTV account's own streams are not checked ahead: the check was a playlist, a variant and a segment fetched one after the
+     other (and a second connection to a panel that often allows one), then the player fetched the same again: seconds of every
+     channel start. The player is the check; its failover takes the account's other format if this one does not play */
+  if (iptv_owns_url(s->url)) return 1;
+>>>>>>> TV
   if (strncmp(s->url, "http", 4)) return 0;
   const char *hd = s->hdrs[0] ? s->hdrs : NULL;
   Probe *r = malloc(sizeof *r); if (!r) return 0; int ok = 0; whyNo[0] = 0;
@@ -351,8 +370,14 @@ static void probe_tick(void);
 static void recheck_tick(void) { static double t0, lastAt; static int next; double now = now_s(); if (!t0) t0 = now;
   if (now - t0 < 15 || now - lastAt < 2 || next >= ncat) return;
   { extern int hub_on(void); extern float app_idle(void); if (player_open() || hub_on() || app_idle() < 3) return; } /* (only when nothing moves: a list's items are 100-450 ms of work on a TV, never under the grid, a preview or a film) */
+<<<<<<< PHONE
   lastAt = now; if (cats[next].def.url[0]) sb_catalog_recheck(cats[next].def.url, cats[next].def.type, 500, on_cat, ctok(next)); next++; }
 void live_tick(void) { recheck_tick();
+=======
+  lastAt = now; if (cats[next].def.url[0]) sb_catalog_recheck(cats[next].def.url, cats[next].def.type, MAXCH, on_cat, ctok(next)); next++; }
+void live_tick(void) { ask_tick(); if (askNext >= ncat) recheck_tick();
+  { static int lg = -1; static double at; if (lg < 0) lg = getenv("SB_LIVELOG") != NULL; if (lg && now_s() - at > 2) { at = now_s(); pthread_mutex_lock(&L.mu); fprintf(stderr, "[livelog] search: asked %d peek %d streams %d next %d found %d busy %d done %d tok %u | preview %d\n", L.asked, L.peek, L.ns, L.next, L.found, L.busy, L.done, L.tok, PK.st); pthread_mutex_unlock(&L.mu); } } /* (development) */
+>>>>>>> TV
   probe_tick(); switch_tick();
   if (waitPic) { if (player_live() || !player_open() || now_s() - waitAt > 15) { waitPic = 0; card.tuning = 0; card.at = now_s(); } } /* the picture runs: tuned */
   if (!L.asked) { if (card.on && !card.tuning && now_s() - card.at > (card.backHint ? 3.5 : 4.0)) card.on = 0; return; }

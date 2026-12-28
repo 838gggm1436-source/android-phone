@@ -52,6 +52,7 @@ void sb_sync_soon(int force);          /* pull if the last one was a while ago (
 unsigned sb_lib_sync_age(void);        /* ms since the last library pull began (huge when none yet) */
 cJSON *sb_addons(void);                /* the installed addon list (array), including those off on this TV */
 int  sb_addon_on(const cJSON *addon);  /* not switched off on this TV ("adOn_<key>") */
+void sb_addons_changed(void);               /* the stored addon list was changed from outside (core/iptv.c): its number is made again */
 unsigned sb_addons_sig(void);                /* the addons on now for the profile in use, as one number (a switch: the rows that depend on them made again) */
 void sb_addon_key(const cJSON *addon, char *out, size_t cap);  /* its manifest id, or its URL */
 int  sb_addon_protected(const cJSON *addon);   /* Stremio's own (Cinemeta): not removed */
@@ -62,6 +63,7 @@ const char *sb_addon_configure_url(const cJSON *addon, char *out, size_t cap); /
 
 /* ---- catalogs ---- */
 int  sb_home_defs(CatalogDef *out, int max);
+int  sb_iptv_defs(const char *type, CatalogDef *out, int max); /* the IPTV account's own catalogs of one type ("tv", "movie", "series"), in its order: the IPTV tab's lists (its films and series are in no row of Home or list of Discover) */
 int  sb_disc_defs(CatalogDef *out, int max);
 int  sb_disc_defs_f(CatalogDef *out, int max, const char *type, const char *genre); /* Discover filtered: type "" / movie / series, genre "" for any */
 int  sb_disc_genres(char (*out)[48], int max, const char *type); /* the genres the installed catalogs of that type offer */

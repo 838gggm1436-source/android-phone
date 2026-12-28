@@ -18,12 +18,14 @@
    ORIGIN as its letters close up, still until Home is complete; leaving, it grows a touch and fades. Drawn, no
    picture to load. */
 static int on, waitHome, gone; static float outS; static Orbs orbs; static double t0, cap, signedAt; static Timer1 out; 
+static double ta; /* animation clock: starts when the pictures are ready */
+static int seen; /* the first frame was drawn */
 #define MIN_UP 0.9  /* the entrance has room to finish */
 /* ready = the first two rows' visible posters are in, the hero text is set and the backdrop is up:
    Home is revealed complete, never with empty cards; 2.5 s at most (a slow network), 9 s right after signing in (nothing cached yet) */
 void splash_start(int waitForHome, double signedInAt) {
   int justSignedIn = signedInAt > 0; signedAt = signedInAt;
-  on = 1; gone = 0; waitHome = waitForHome; memset(&orbs, 0, sizeof orbs); orbs_place(&orbs, 0, 2.2f); /* (drawn in close, then let go) */ t0 = justSignedIn ? app_now() - 2 : app_now(); cap = justSignedIn ? 9.0 : 2.5; outS = 1; /* the restart after signing in: already up, no second entrance */
+  on = 1; seen = 0; ta = 0; gone = 0; waitHome = waitForHome; memset(&orbs, 0, sizeof orbs); orbs_place(&orbs, 0, 2.2f); /* (drawn in close, then let go) */ t0 = justSignedIn ? app_now() - 2 : app_now(); cap = justSignedIn ? 9.0 : 4.0; outS = 1; /* the restart after signing in: already up, no second entrance */
   }
 static void splash_end(void) {
   if (gone) return; gone = 1; timer_start(&out, 0.36f); app_splash_done = 1;
@@ -40,9 +42,9 @@ void splash_tick(float dt) {
   if (el < MIN_UP || (waitHome && el < cap && (!board_home_ready() || (signedAt > 0 && !welcome_ready())))) return; /* (signed in: the guide's pictures in too) */
   splash_end();
 }
-/* the mark, drawn (no tile): the circle in its violet, the rounded play in white, ORIGIN spaced out under it */
 void splash_draw(void) {
   if (!on) return;
+<<<<<<< PHONE
   float lv = gone ? ease_apply(EASE_CSS_EASE, timer_x(&out)) : 0, a = 1 - lv; gfx_opacity_push(a);
   float t = (float)(app_now() - t0), cx = SB_W / 2, cy = SB_H / 2 - 40, R = 118;
   gfx_rect(0, 0, SB_W, SB_H, PAGE);
@@ -60,5 +62,12 @@ void splash_draw(void) {
   { float S = 2 * R * 512 / 264.0f; gfx_opacity_push(kp); icon_draw("o_play", cx - S * 256 / 512 + 6 * (1 - kp), cy - S * 226 / 512, S, WHITE_A(255)); gfx_opacity_pop(); }
   gfx_scale_pop();
   gfx_opacity_push(kt); text_draw("ORIGIN", cx + 10, cy + R + 56 + 8 * (1 - kt), 40, 700, WHITE_A(240), 20 - 6 * kt, 0, ALIGN_CENTER); gfx_opacity_pop();
+=======
+  if (!seen) { seen = 1; if (signedAt <= 0) t0 = app_now(); } /* time counts from the first frame, not from before loading */
+  float lv = gone ? ease_apply(EASE_CSS_EASE, timer_x(&out)) : 0;
+  gfx_opacity_push(1 - lv);
+  gfx_rect(0, 0, SB_W, SB_H, signedAt > 0 ? PAGE : RGB(0, 0, 0));
+  if (signedAt > 0) { login_backdrop_draw(); login_loading_draw(signedAt, 1); gfx_opacity_pop(); return; }
+>>>>>>> TV
   gfx_opacity_pop();
 }

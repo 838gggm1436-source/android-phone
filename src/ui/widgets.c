@@ -1,3 +1,4 @@
+#include "core/theme.h"
 #include "ui/widgets.h"
 #include "ui/palette.h"
 #include "ui/sound.h"
@@ -390,6 +391,12 @@ void lift_tick(float dt) {
     if (e->seen + 2 < liftFrame || (!e->on && !e->k.on && e->k.v <= 0.0001f)) { e->key = 0; continue; } /* gone from the screen, or settled back */
     tween_tick(&e->k, dt); }
 }
+/* New UI: no edge round the focused card, only a faint light behind it */
+void ui_glow(float x, float y, float w, float h, float r, float k) {
+  if (k <= 0.004f) return; if (k > 1) k = 1;
+  gfx_shadow(x - 4, y - 4, w + 8, h + 8, r + 4, 56, WHITE_A((int)(52 * k)));
+  gfx_shadow(x, y, w, h, r, 22, WHITE_A((int)(34 * k)));
+}
 float lift_begin(unsigned long long key, int focused, float hold, float x, float y, float w, float h, float r) { return lift_begin_z(key, focused, hold, x, y, w, h, r, LIFT); }
 float lift_begin_z(unsigned long long key, int focused, float hold, float x, float y, float w, float h, float r, float zoom) {
   LiftE *e = lift_find(key, focused); float k = 0;
@@ -400,12 +407,13 @@ float lift_begin_z(unsigned long long key, int focused, float hold, float x, flo
     k = e->k.v; }
   float hk = hold > 0 ? ease_apply(EASE_IN_OUT, hold) : 0, s = (1 + zoom * k) * (1 - 0.04f * hk); /* held: it sinks a little while the line runs */
   gfx_scale_push(s, s, x + w / 2, y + h / 2);
-  if (k * liftDim > 0.002f) gfx_shadow(x, y + 14, w, h, r, 34, BLACK_A((int)(160 * k * liftDim)));
+  if (ui_new()) ui_glow(x, y, w, h, r, k * liftDim);
+  else if (k * liftDim > 0.002f) gfx_shadow(x, y + 14, w, h, r, 34, BLACK_A((int)(160 * k * liftDim)));
   return k;
 }
 void lift_end(unsigned long long key, float x, float y, float w, float h, float r) {
   LiftE *e = lift_find(key, 0);
-  if (e && e->k.v * liftDim > 0.002f) { float k = e->k.v * liftDim;
+  if (e && e->k.v * liftDim > 0.002f && !ui_new()) { float k = e->k.v * liftDim;
     gfx_rrect_v(x, y, w, h, r, WHITE_A((int)(24 * k)), WHITE_A(0)); /* the glass: light from above, faint, in the shape itself */
     float p = (float)((app_now() - e->t0) / GLARE_DUR);
     /* the glare's one pass, then it rests, faint, near the far edge for as long as the focus stays: the focused card is

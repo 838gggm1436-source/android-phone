@@ -58,6 +58,7 @@ int  live_used(void);                        /* pinned channels, or one played i
 int  live_pinned(const char *id);
 void live_pin(const Item *it, int on);
 void live_forget(const char *id);            /* out of the recent ones (and unpinned) */
+unsigned live_rev(void);
 int  live_band(ItemList *out);               /* Home's live row: All channels, the pinned, a few more; 0 with no live addon */
 int  live_pins(ItemList *out);               /* the pinned channels, newest pin first */
 int  live_recent(ItemList *out);             /* the channels played in the last 30 days, latest first */

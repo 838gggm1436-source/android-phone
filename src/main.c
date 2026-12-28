@@ -1,7 +1,12 @@
 /* The formatting is rough and I'm not going to bother. Pull requests that fix it are welcome; complaints without one help neither me nor the end user. */
+#include "core/iptv.h"
+#include "screens/iptv.h"
+#include "screens/iptvtab.h"
+#include "screens/files.h"
+#include "screens/iptvhome.h"
 #include <stdint.h>
 #include <math.h>
-/* Stremio Origin, native. The window, the GL context, the frame loop; everything else is in
+/* F1, native. The window, the GL context, the frame loop; everything else is in
    core/, ui/ and screens/. */
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -295,14 +300,14 @@ int main(int argc, char **argv) {
 #endif
     fprintf(stderr, "[start] %d MB of RAM, drawing size %s%s\n", memMb, light ? "720p light" : "full", ""); }
   crashrep_stage("window"); /* (where a start that never comes up stopped: the next start reports it) */
-  SDL_Window *win = SDL_CreateWindow("Stremio Origin", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
+  SDL_Window *win = SDL_CreateWindow("F1", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
   SDL_GLContext ctx = win ? SDL_GL_CreateContext(win) : NULL;
   /* a TV that refuses the surface asked for gets plainer ones (8-bit colour with alpha, then 16-bit), as apps known to
      start on the oldest sets do; a TV that takes the first never comes here */
   for (int i = 0; !ctx && i < 2; i++) {
     fprintf(stderr, "[start] surface refused (%s): trying %s\n", SDL_GetError(), i ? "RGB565" : "RGBA8888, nothing else");
     if (win) SDL_DestroyWindow(win);
-    gl_config(i ? 2 : 0); win = SDL_CreateWindow("Stremio Origin", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags); ctx = win ? SDL_GL_CreateContext(win) : NULL;
+    gl_config(i ? 2 : 0); win = SDL_CreateWindow("F1", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags); ctx = win ? SDL_GL_CreateContext(win) : NULL;
   }
 #ifdef SB_MAC
   if (win && getenv("SB_SHOW")) { SDL_ShowWindow(win); SDL_RaiseWindow(win); } /* (started from a terminal it could stay behind, a Dock icon with no window in view) */
@@ -355,6 +360,7 @@ int main(int argc, char **argv) {
   if (getenv("SB_SUPCARD_FIT")) { extern int supportcard_fit_check(const char *assetDir); int bad = supportcard_fit_check(plat_asset_dir()); return bad ? 2 : 0; } /* (development / test: the support card's words in every language against the card) */
   text_set_rtl(i18n_rtl()); icon_init(plat_asset_dir()); sb_init(); { extern void taste_init(void); taste_init(); } /* (Taste: after the store and the profiles) */
   crashrep_stage("account"); app_init(); player_init(); crashrep_stage("frame");
+<<<<<<< PHONE
 #ifdef SB_PHONE
   phone_register(); /* the phone's own screens in the TV screens' places */
 #else
@@ -363,6 +369,15 @@ int main(int argc, char **argv) {
 #endif
   if (sb_signed_in() || getenv("SB_SKIP_LOGIN")) { app_go(SCR_HOME, NULL, 1); splash_start(1, 0); } /* SB_SKIP_LOGIN: the default rows without an account (development) */
   else { app_splash_done = 1; app_go(SCR_LOGIN, NULL, 1); }
+=======
+  app_register(SCR_FILES, &filesScreen); app_register(SCR_IPTVHOME, &iptvHomeScreen);
+  app_register(SCR_LOGIN, &loginScreen); app_register(SCR_HOME, &homeScreen); app_register(SCR_DISC, &discScreen); app_register(SCR_LIB, &libScreen);
+  app_register(SCR_DETAIL, &detailScreen); app_register(SCR_SIM, &simScreen); app_register(SCR_SEARCH, &searchScreen); app_register(SCR_SET, &setScreen); app_register(SCR_IPTV, &iptvScreen); app_register(SCR_IPTVTAB, &iptvTabScreen); app_card_menu_hook = cwmenu_show;
+  iptv_boot(); /* (the IPTV account's addon and the commentary settings) */
+  /* IPTV-only fork: with an account, straight to the channels; without one, the IPTV account page (no Stremio sign-in) */
+  if (iptv_configured() || getenv("SB_SKIP_LOGIN")) { extern void topnav_start(void); topnav_start(); splash_start(1, 0); }
+  else { app_splash_done = 1; app_go(SCR_IPTV, IPTV_FROM_LOGIN, 1); }
+>>>>>>> TV
 
   const char *shot = getenv("SB_SHOT"); int shotAt = shot ? atoi(getenv("SB_SHOT_FRAME") ? getenv("SB_SHOT_FRAME") : "40") : -1;
   const char *script = getenv("SB_SCRIPT");

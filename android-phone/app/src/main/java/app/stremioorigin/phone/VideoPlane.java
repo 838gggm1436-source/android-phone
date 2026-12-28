@@ -78,7 +78,7 @@ public final class VideoPlane {
                 case MediaPlayer.Event.Opening: state = 1; ev("opening"); break;
                 case MediaPlayer.Event.Playing: state = 2; MainActivity.vPipUpdate(); if (spuWanted == -2 && player.getSpuTrack() != -1) player.setSpuTrack(-1); break;
                 case MediaPlayer.Event.Paused: state = 3; MainActivity.vPipUpdate(); break;
-                case MediaPlayer.Event.Buffering: buffering = ev.getBuffering(); if (evPic) { if (buffering < 100f) { if (evBufAt == 0) evBufAt = System.nanoTime(); } else if (evBufAt != 0) { long w = (System.nanoTime() - evBufAt) / 1000000; evBufAt = 0; if (w >= 500) ev("waited " + w + " ms at " + pos / 1000 + " s"); } } break; /* it says this all the time while playing: a real wait is the time not moving (the native side sees it) */
+                case MediaPlayer.Event.Buffering: buffering = ev.getBuffering(); if (evPic) { if (buffering < 100f) { if (evBufAt == 0) evBufAt = System.nanoTime(); } else if (evBufAt != 0) { long w = (System.nanoTime() - evBufAt) / 1000000; evBufAt = 0; if (w >= 500) { ev("waited " + w + " ms at " + pos / 1000 + " s"); if (!userPaused && (liveSrc || liveMark)) AutoSync.onChannelStall(w); } } } break; /* it says this all the time while playing: a real wait is the time not moving (the native side sees it) */
                 case MediaPlayer.Event.EndReached: ev("end at " + pos / 1000 + " s of " + dur / 1000 + " s"); state = 5; break;
                 case MediaPlayer.Event.EncounteredError: /* a connection dropped mid-film: twice again from where it was, then the player hears it */
                     if (live == 1 && pos > 0 && retries < 2 && lastUrl != null) { retries++; final long at = pos; ui.postDelayed(() -> reopen(at), 600); ev("dropped at " + at + " ms: again (" + retries + ")"); }
@@ -218,14 +218,17 @@ public final class VideoPlane {
             if (startMs > 0) m.addOption(":start-time=" + (startMs / 1000.0));
             player.setMedia(m); m.release();
             error = ""; live = 0; vw = vh = 0; sarN = sarD = 1; pinchK = -1; pos = startMs; dur = 0; posAt = 0; buffering = 0; state = 1; spuWanted = -2; recoveries = 0; vouts = 0;
+            if (!liveSrc) chMuted = false;
+            player.setVolume(Math.round(effVol() * 100));
             if (wantFull) full(true); /* (only the player turns the phone: a preview in its box plays as the phone is held) */
             playWhenTurned(System.nanoTime()); /* (the film starts once the phone is sideways and its surface is there: started in the middle of the turn, its output failed on the surface being replaced and the picture stayed black) */
+            Commentary.onVideoLoad(liveSrc || liveMark, film);
         });
     }
-    public static void unload() { run(() -> { lastUrl = null; /* (let go: nothing may open it again, not a recovery posted by the release thread, a retry or the surface coming back; it played on, unseen and heard) */ retire(); if (vlc != null && view != null) fresh(); /* (stopped off the main thread; a fresh one waiting) */ live = 0; state = 0; MainActivity.vPipUpdate(); if (view != null) { view.animate().cancel(); view.setTranslationX(0); view.setTranslationY(0); view.setScaleX(1); view.setScaleY(1); } boxed = false; state = 0; live = 0; error = ""; }); } /* (the player turns the screen back when it closes) */
+    public static void unload() { chMuted = false; Commentary.onVideoUnload(); run(() -> { lastUrl = null; /* (let go: nothing may open it again, not a recovery posted by the release thread, a retry or the surface coming back; it played on, unseen and heard) */ retire(); if (vlc != null && view != null) fresh(); /* (stopped off the main thread; a fresh one waiting) */ live = 0; state = 0; MainActivity.vPipUpdate(); if (view != null) { view.animate().cancel(); view.setTranslationX(0); view.setTranslationY(0); view.setScaleX(1); view.setScaleY(1); } boxed = false; state = 0; live = 0; error = ""; }); } /* (the player turns the screen back when it closes) */
     private static volatile boolean userPaused; /* paused by hand: the stall watch leaves it alone */
-    public static void play() { userPaused = false; posAt = System.nanoTime(); run(() -> { if (player != null) player.play(); }); }
-    public static void pause() { userPaused = true; { StackTraceElement[] st = new Throwable().getStackTrace(); android.util.Log.i("StremioOrigin", "[video] pause, from " + (st.length > 1 ? st[1].getMethodName() : "?") + (st.length > 2 ? " < " + st[2].getMethodName() : "")); } run(() -> { if (player != null) player.pause(); }); }
+    public static void play() { userPaused = false; posAt = System.nanoTime(); Commentary.resume(); run(() -> { if (player != null) player.play(); }); }
+    public static void pause() { userPaused = true; Commentary.pause(); { StackTraceElement[] st = new Throwable().getStackTrace(); android.util.Log.i("StremioOrigin", "[video] pause, from " + (st.length > 1 ? st[1].getMethodName() : "?") + (st.length > 2 ? " < " + st[2].getMethodName() : "")); } run(() -> { if (player != null) player.pause(); }); }
     /* a file on the phone: a precise seek (its picture with it); several in a quick run (taps, jumps) go as one, to the
        last place asked, so the decoder never works through a backlog of them and hangs */
     private static volatile long seekWant = -1; private static long preciseAt, settleTo = -1;
@@ -235,7 +238,7 @@ public final class VideoPlane {
         else { player.setTime(t, false); preciseAt = now; } };
     public static void seek(final long ms) { run(() -> { if (player == null) return; boolean local = lastUrl != null && lastUrl.startsWith("file:"); pos = ms; posAt = System.nanoTime(); dispN = -1;
         if (local) { ui.removeCallbacks(seekGo); ui.removeCallbacks(seekSettle); seekWant = -1; settleTo = -1; player.setTime(ms, true); preciseAt = System.nanoTime(); } else player.setTime(ms); }); } /* (a file on the phone: at once, to the nearest key picture: the picture there straight away) */
-    public static void volume(final float v) { run(() -> { if (player != null) player.setVolume(Math.round(v * 100)); }); }
+    public static void volume(final float v) { volTarget = Math.max(0f, Math.min(2f, v)); applyVolume(); }
     public static void rate(final float r) { run(() -> { if (player != null) player.setRate(r); }); }
     /* the picture's size: libVLC always fits the whole picture in the screen; "fill" and "zoom" grow the view itself
        (a GPU scale, so a pinch follows the fingers and a change glides): fill covers the screen, its edges cut, zoom a
@@ -360,4 +363,42 @@ public final class VideoPlane {
             : (View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION));
         a.getWindow().getDecorView().setKeepScreenOn(on);
     }
+
+    /* ---- IPTV, Commentary, and Auto-Sync bridge (called from iptv_phone.c / MainActivity) ---- */
+    private static volatile boolean chMuted, film, liveMark;
+    private static volatile float volTarget = 1f;
+    private static float effVol() { return chMuted && (liveSrc || liveMark) ? 0f : volTarget * Commentary.origScale(); }
+    public static void chanMute(int on) { chMuted = on != 0; applyVolume(); }
+    public static int chanMuted() { return chMuted && (liveSrc || liveMark) ? 1 : 0; }
+    static void applyVolume() { run(() -> { if (player != null) player.setVolume(Math.round(effVol() * 100)); }); }
+    /* libVLC does not expose an ExoPlayer AudioProcessor tap for PCM extraction; keep this hook as a safe no-op.
+       The secondary Commentary player (Media3) + DelayLine + DelayAudioProcessor + manual/server delay run normally. */
+    static void needPcm(final boolean on) { }
+    public static void setFilm(int on) { film = on != 0; }
+
+    public static int iptvStart(String server, String user, String pass, boolean hideAdult) { return Iptv.start(server, user, pass, hideAdult); }
+    public static int iptvPort() { return Iptv.port(); }
+    public static void iptvStop() { Iptv.stop(); }
+    public static void iptvRefresh() { Iptv.refresh(); }
+    public static void iptvUpdate() { Iptv.update(); }
+    public static void iptvLogin(String server, String user, String pass, boolean hideAdult) { Iptv.login(server, user, pass, hideAdult); }
+    public static String iptvLoginState() { return Iptv.loginState(); }
+    public static String iptvAccount() { return Iptv.account(); }
+    public static String iptvCounts() { return Iptv.counts(); }
+    public static void listLoad(String url) { Iptv.loadList(url); }
+    public static String listState() { return Iptv.listState(); }
+    public static String listLines() { return Iptv.listLines(); }
+    public static void commentSet(String url, int delayMs, int origPct, int commPct) { Commentary.set(url, delayMs, origPct, commPct); }
+    public static void commentDelay(int ms) { Commentary.setDelay(ms); }
+    public static void commentLive(int on) { liveMark = on != 0; Commentary.onLive(on != 0); }
+    public static int commentState() { return Commentary.state(); }
+    public static void commentAttach(boolean live) { Commentary.onAdopt(live); }
+    public static int commentBuf() { return Commentary.bufferedMs(); }
+    public static int commentFill() { return Commentary.filledMs(); }
+    public static int commentTarget() { return Commentary.targetMs(); }
+    public static void listPick() { MainActivity.pickM3u(); }
+    public static String listPicked() { return Iptv.picked(); }
+    public static String commentError() { return Commentary.error(); }
+    public static void commentSync(int cmd) { if (cmd == 0) AutoSync.start(); else AutoSync.cancel(); }
+    public static String commentSyncState() { return AutoSync.stateLine(); }
 }

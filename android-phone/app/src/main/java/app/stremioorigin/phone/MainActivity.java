@@ -35,10 +35,25 @@ public class MainActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        if (!LicenseManager.hasValidLocalSession(this)) {
+            super.onCreate(savedInstanceState);
+            Intent g = new Intent(this, LicenseActivity.class);
+            g.putExtra("next", new Intent(getIntent()));
+            startActivity(g);
+            finish();
+            return;
+        }
         self = this; appCtx = getApplicationContext(); if (getIntent() != null && getIntent().getBooleanExtra("openDownloads", false)) openDl = true; /* (started from the downloads' notification) */
+        boolean hooks = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 || getResources().getBoolean(R.bool.dev_hooks);
+        if (!hooks && !TamperCheck.signatureMatchesExpected(this)) {
+            android.util.Log.e("StremioOrigin", "[java] signing certificate does not match expected release key; refusing to start");
+            finish();
+            android.os.Process.killProcess(android.os.Process.myPid());
+            return;
+        }
         /* development: test settings as the native side reads them from its environment
            (adb shell am start -n app.stremioorigin.phone/.MainActivity --es env "SB_UPD_GH=http://127.0.0.1:8765/r.json") */
-        String env = getIntent() != null && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 ? getIntent().getStringExtra("env") : null; /* (debug builds only: another app could start a release build with these) */
+        String env = hooks && getIntent() != null ? getIntent().getStringExtra("env") : null;
         if (env != null) for (String kv : env.split(";")) { int q = kv.indexOf('='); if (q > 0) try { android.system.Os.setenv(kv.substring(0, q).trim(), kv.substring(q + 1), true); } catch (Throwable e) { } }
         crashHook(this); exitInfo(this); netWatch(this); audioWatch(this);
         copyAssets();
@@ -47,13 +62,7 @@ public class MainActivity extends SDLActivity {
         installStatus(getIntent()); uiWatchdog();
         if (env != null && env.contains("SB_TEST_JCRASH")) new Thread(() -> { try { Thread.sleep(6000); } catch (InterruptedException e) { } throw new IllegalStateException("test: a Java crash, on purpose"); }, "test-crash").start(); /* (development: proves the Java crash log) */
         if (Build.VERSION.SDK_INT >= 31) getSplashScreen().setOnExitAnimationListener(v -> v.remove()); /* the system's start card goes at once: the app's own start screen takes over */
-        /* until the app has drawn its own first frames: a cover that is that first frame (the page's colour, the mark in
-           the middle at its size), so no black shows between Android's start card and the app's start screen */
-        try { android.widget.FrameLayout cover = new android.widget.FrameLayout(this); cover.setBackgroundColor(0xFF0C0B11);
-            android.widget.ImageView mark = new android.widget.ImageView(this); mark.setImageResource(R.drawable.splash_mark);
-            float dp = getResources().getDisplayMetrics().density; int side = Math.round(287 * dp); /* (the drawn circle: 236 layout units wide, 1.75 of them a dp; the picture's disc is 47 % of it) */
-            android.widget.FrameLayout.LayoutParams lp2 = new android.widget.FrameLayout.LayoutParams(side, side, android.view.Gravity.CENTER); cover.addView(mark, lp2);
-            if (mLayout != null) { mLayout.addView(cover, new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)); startCover = cover; cover.postDelayed(MainActivity::firstFrame, 5000); } } catch (Throwable e) { } /* (gone after 5 s whatever happens) */
+        showVideoCover();
         if (mSurface != null) { mSurface.setZOrderMediaOverlay(true); mSurface.getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT); } /* the app's drawing over the video plane: clear where the picture shows */
 
         Window w = getWindow();
@@ -154,8 +163,83 @@ public class MainActivity extends SDLActivity {
             if (v != null && v.hasVibrator() && Build.VERSION.SDK_INT >= 29) { int e = kind == 2 || kind == 4 ? android.os.VibrationEffect.EFFECT_HEAVY_CLICK : kind == 3 ? android.os.VibrationEffect.EFFECT_CLICK : android.os.VibrationEffect.EFFECT_TICK;
                 if (kind == 1 && s < 0.3f) return; v.vibrate(android.os.VibrationEffect.createPredefined(e)); return; } } catch (Throwable ex) { }
         final MainActivity a = self; if (a == null) return; final int fk = kind; a.runOnUiThread(() -> { if (mLayout != null) mLayout.performHapticFeedback(fk == 2 || fk == 4 ? android.view.HapticFeedbackConstants.LONG_PRESS : fk == 3 ? android.view.HapticFeedbackConstants.VIRTUAL_KEY : android.view.HapticFeedbackConstants.CLOCK_TICK); }); }
-    static android.view.View startCover;
-    public static void firstFrame() { final MainActivity a = self; if (a == null) return; a.runOnUiThread(() -> { if (startCover != null) { android.view.ViewParent pr = startCover.getParent(); if (pr instanceof android.view.ViewGroup) ((android.view.ViewGroup) pr).removeView(startCover); startCover = null; } }); } /* the app's own start screen is up: the cover goes */
+    static volatile android.view.View startCover;
+    private static volatile boolean coverReady;
+    private void showVideoCover() {
+        if (mLayout == null) return;
+        try {
+            coverReady = false;
+            final android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+            box.setBackgroundColor(0xFF000000);
+            int rawId = getResources().getIdentifier("splash_f1tv", "raw", getPackageName());
+            if (rawId != 0) {
+                final android.view.TextureView tex = new android.view.TextureView(this);
+                final android.media.MediaPlayer mp = new android.media.MediaPlayer();
+                final boolean[] st = new boolean[4]; /* 0 prepared, 1 finished, 2 gone, 3 held */
+                mp.setOnPreparedListener(m -> { st[0] = true; m.start(); });
+                mp.setOnCompletionListener(m -> st[1] = true);
+                mp.setOnErrorListener((m, a, b) -> { st[1] = true; return true; });
+                tex.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener() {
+                    @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture s, int w, int h) {
+                        if (st[2]) return;
+                        try (android.content.res.AssetFileDescriptor fd = getResources().openRawResourceFd(rawId)) {
+                            mp.setSurface(new android.view.Surface(s));
+                            mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+                            mp.prepareAsync();
+                        } catch (Throwable e) { st[1] = true; }
+                    }
+                    @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture s, int w, int h) { }
+                    @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture s) { return true; }
+                    @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture s) { }
+                });
+                box.addView(tex, new android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER));
+                mLayout.addView(box, new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+                startCover = box;
+                final long t0 = android.os.SystemClock.uptimeMillis();
+                box.post(new Runnable() {
+                    @Override public void run() {
+                        long up = android.os.SystemClock.uptimeMillis() - t0;
+                        if (up > 15000 || (coverReady && (st[1] || (!st[0] && up > 6000)))) {
+                            st[2] = true;
+                            android.view.ViewParent pr = box.getParent();
+                            if (pr instanceof android.view.ViewGroup) ((android.view.ViewGroup) pr).removeView(box);
+                            if (startCover == box) startCover = null;
+                            try { mp.release(); } catch (Throwable e) { }
+                            return;
+                        }
+                        if (st[0] && !st[1]) {
+                            try {
+                                if (!coverReady && !st[3] && mp.getCurrentPosition() >= 4300) { mp.pause(); st[3] = true; }
+                                else if (coverReady && st[3]) { mp.start(); st[3] = false; }
+                            } catch (Throwable e) { st[1] = true; }
+                        }
+                        box.postDelayed(this, 100);
+                    }
+                });
+                return;
+            }
+            box.setBackgroundColor(0xFF0C0B11);
+            android.widget.ImageView mark = new android.widget.ImageView(this); mark.setImageResource(R.drawable.splash_mark);
+            float dp = getResources().getDisplayMetrics().density; int side = Math.round(287 * dp);
+            android.widget.FrameLayout.LayoutParams lp2 = new android.widget.FrameLayout.LayoutParams(side, side, android.view.Gravity.CENTER); box.addView(mark, lp2);
+            mLayout.addView(box, new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+            startCover = box;
+            box.postDelayed(MainActivity::firstFrame, 5000);
+        } catch (Throwable e) { }
+    }
+    public static void firstFrame() {
+        final MainActivity a = self; if (a == null) return;
+        coverReady = true;
+        a.runOnUiThread(() -> {
+            android.view.View c = startCover;
+            if (c != null && getResourcesSafe(a).getIdentifier("splash_f1tv", "raw", a.getPackageName()) == 0) {
+                android.view.ViewParent pr = c.getParent();
+                if (pr instanceof android.view.ViewGroup) ((android.view.ViewGroup) pr).removeView(c);
+                startCover = null;
+            }
+        });
+    }
+    private static android.content.res.Resources getResourcesSafe(MainActivity a) { return a.getResources(); }
     /* downloads' notification (DownloadService), and asking for notifications once (Android 13+) */
     public static void castLink(boolean on) { CastService.link(on); }
     public static void castNotify(String t, String s, String art, boolean playing, long pos, long dur) { CastService.update(t, s, art, playing, pos, dur); }
@@ -171,6 +255,7 @@ public class MainActivity extends SDLActivity {
        the Android side stuck: the main thread not answering for 5 s, its stack (and again if it stays stuck) */
     public static native void nativeLog(String line);
     static void logLine(String s) { try { nativeLog(s); } catch (Throwable e) { android.util.Log.i("StremioOrigin", s); } }
+    static void log(String s) { logLine(s); }
     private static void crashHook(final Context c) {
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, ex) -> {
@@ -320,7 +405,7 @@ public class MainActivity extends SDLActivity {
     private static void install(final MainActivity a, File apk) throws IOException {
         if (Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(a)) {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_INSTALL_PACKAGE)
-                .setData(Uri.parse("content://" + ApkProvider.AUTH + "/update.apk"))
+                .setData(Uri.parse("content://" + ApkProvider.auth(a) + "/update.apk"))
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 .putExtra(android.content.Intent.EXTRA_INSTALLER_PACKAGE_NAME, a.getPackageName());
             a.runOnUiThread(() -> { try { a.startActivity(i); updSay("upd:confirm", -1); } catch (Throwable e) { updFail("upd:installer"); } });
@@ -456,7 +541,9 @@ public class MainActivity extends SDLActivity {
     public static void vAddSub(String url, boolean select) { VideoPlane.addSubtitle(url, select); }
     public static void vSpuDelay(long us) { VideoPlane.spuDelay(us); }
     public static void vUnload() { VideoPlane.unload(); }
-    public static void vSetLive(boolean on) { VideoPlane.liveSrc = on; }
+    public static void vSetLive(boolean on) { VideoPlane.liveSrc = on; VideoPlane.commentLive(on ? 1 : 0); }
+    public static void vSetFilm(int on) { VideoPlane.setFilm(on); }
+    public static void vCommentLive(int on) { VideoPlane.commentLive(on); }
     public static void vLiveRejoin() { VideoPlane.liveRejoin(); }
     public static void vFull(boolean on) { VideoPlane.fullscreen(on); }
     public static int vHeld() { return VideoPlane.held(); }
@@ -661,7 +748,31 @@ public class MainActivity extends SDLActivity {
         a.runOnUiThread(() -> { try { a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 7701); } catch (Throwable e) { pickState = 3; } }); }
     public static String folderTake() { int st = pickState; if (st == 2) { pickState = 0; return pickedDir; } if (st == 3) { pickState = 0; return "!"; } return ""; }
     static boolean writable(String dir) { try { java.io.File d = new java.io.File(dir); d.mkdirs(); java.io.File t = new java.io.File(d, ".sbtest"); java.io.FileOutputStream o = new java.io.FileOutputStream(t); o.write(1); o.close(); t.delete(); return true; } catch (Throwable e) { return false; } }
+    static final int REQ_M3U = 7431;
+    static void pickM3u() {
+        final MainActivity a = self; if (a == null) { Iptv.pickFailed("The app is not ready"); return; }
+        Iptv.pickBegin();
+        a.runOnUiThread(() -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*");
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "audio/x-mpegurl", "audio/mpegurl", "application/x-mpegurl", "application/vnd.apple.mpegurl", "text/plain", "application/octet-stream" });
+                a.startActivityForResult(i, REQ_M3U);
+            } catch (Throwable t) { Iptv.pickFailed("This device has no file picker: type the file's path instead"); }
+        });
+    }
+    public static void filesAsk(int v) {
+        final MainActivity a = self; if (a == null) return;
+        a.runOnUiThread(() -> {
+            Intent[] tries = {
+                new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", Uri.parse("package:" + a.getPackageName())),
+                new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION"),
+                new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.getPackageName())) };
+            for (Intent i : tries) { try { a.startActivity(i); return; } catch (Throwable e) { } }
+        });
+    }
     @Override protected void onActivityResult(int req, int res, Intent data) { super.onActivityResult(req, res, data);
+        if (req == REQ_M3U) { Iptv.pickDone(this, res == RESULT_OK && data != null ? data.getData() : null); return; }
         if (req != 7701) return; if (res != RESULT_OK || data == null || data.getData() == null) { pickState = 0; return; }
         String path = null; try { String id = android.provider.DocumentsContract.getTreeDocumentId(data.getData()); int c = id.indexOf(':'); String vol = c >= 0 ? id.substring(0, c) : id, rel = c >= 0 ? id.substring(c + 1) : "";
             String root = "primary".equalsIgnoreCase(vol) ? android.os.Environment.getExternalStorageDirectory().getAbsolutePath() : "/storage/" + vol; path = rel.isEmpty() ? root : root + "/" + rel; } catch (Throwable e) { }
@@ -680,6 +791,21 @@ public class MainActivity extends SDLActivity {
               if (rot == android.view.Surface.ROTATION_90) { x = -ay; y = ax; } else if (rot == android.view.Surface.ROTATION_270) { x = ay; y = -ax; } else if (rot == android.view.Surface.ROTATION_180) { x = ax; y = -ay; } else { x = -ax; y = ay; }
               tiltX += (x - tiltX) * 0.15f; tiltY += (y - tiltY) * 0.15f; } public void onAccuracyChanged(android.hardware.Sensor s, int a) { } };
         sm.registerListener(tiltL, g, android.hardware.SensorManager.SENSOR_DELAY_GAME); } catch (Throwable e) { } }
+    @Override protected void onStart() {
+        super.onStart();
+        if (LicenseManager.isOwner(this)) return;
+        new Thread(() -> {
+            String code = LicenseManager.saved(this);
+            if (code == null || AccessGate.login(this, code) || AccessGate.lastStatus != 401) return;
+            SecureLicenseStore.prefs(this).edit().remove("code").remove("exp").remove("mac").commit();
+            runOnUiThread(() -> {
+                Intent g = new Intent(this, LicenseActivity.class);
+                g.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                startActivity(g);
+                finish();
+            });
+        }).start();
+    }
     @Override protected void onPause() { super.onPause(); tiltOn(false); resumedNow = false; }
     @Override protected void onResume() { super.onResume(); resumedNow = true; tiltOn(true); if (pendingDir != null) { String d = pendingDir; pendingDir = null; if (writable(d)) { pickedDir = d; pickState = 2; } else pickState = 3; } }
     @Override protected void onStop() { super.onStop(); if (Build.VERSION.SDK_INT < 24 || !isInPictureInPictureMode()) { VideoPlane.pause(); if (wasPip) android.util.Log.i("StremioOrigin", "[pip] closed: the film stopped"); } wasPip = false; } /* (the small window closed: the app is stopped) */

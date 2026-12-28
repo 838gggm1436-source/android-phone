@@ -101,10 +101,10 @@ void btr_tick(float dt) {
   if (player_open() && (B.own || bgt_state() != BGT_OFF)) { B.own = 0; btr_release(); } /* the player has the decoder now */
   if (player_open() || (castHold && app_now() >= castHold)) castHold = 0; /* (the phone's play came, or never did) */
   const Item *f = NULL;
-  if (app_is_board(SCR) && !topNav.active && screens[SCR] && screens[SCR]->focused) f = screens[SCR]->focused();
+  if (app_is_board(SCR) && !topNav.active && SCR != SCR_LIB && screens[SCR] && screens[SCR]->focused) f = screens[SCR]->focused();
   float stWait = 0; if (homeedit_on()) f = homeedit_trailer_item(&stWait); /* the Appearance studio: only its Trailers card's preview, on Home's focused title */
   BgtView v = { app_trailer_idle(), app_is_board(SCR), f, topNav.active || app_overlay != NULL || /* (a sheet or the long-press menu: it gives way, softly, and none starts under it) */ player_open() || !app_splash_done || saver_on() || lpk_busy() || castHold > 0 || !app_focused(), /* (#69: the TV's focus elsewhere, an overlay or another app: none plays under it) */ /* (a phone's play on its way: none starts, one playing gives way) */ /* (a channel previews in its own box) */
-                board_spot_up(), pace_period() > 21.5, card_mode() ? 1.5f : 0 };
+                board_spot_up(), pace_period() > 21.5, 0 };
   if (homeedit_on()) { if (!f) v.blocked = 1; else { v.wait = stWait; bgt_now(); } } /* (the studio's preview: decided every frame, started without the usual rest) */
   if (card_mode()) { float x, y, w, h; if (!board_trailer_rect(&x, &y, &w, &h)) v.blocked = 1; } /* (in the poster: only a poster can grow; a wide or round card, the grid: none) */
   bgt_tick(&v);

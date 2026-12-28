@@ -28,4 +28,6 @@ float lglass_stretch(float *s, float *last, float x, float dt);
    its own timing (seed), dimmed by `dark` (the page's shading there, 0..1); small: the softer touch of a little pill */
 void  lglass_soft(float k); /* the next lglass_liquid bends less (k of its usual bend; then back to 1) */
 void  lglass_liquid(GLuint t, float x, float y, float w, float h, float r, float u0, float v0, float u1, float v1, float k, float dark, int seed, int small);
+void ui_glass_body(float x, float y, float w, float h, float r, int fill, float a); /* New UI: the dark see-through glass */
+void ui_glass_pill(float x, float y, float w, float h, float r, float a);          /* New UI: the lit piece on it */
 #endif

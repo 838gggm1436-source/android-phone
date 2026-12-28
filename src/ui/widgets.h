@@ -90,4 +90,5 @@ void pill_to(Pill *p, float x, float y, float w, float h);
 void pill_hide(Pill *p);
 void pill_tick(Pill *p, float dt);
 float live_mark(float x, float y, float sc, int rtl, float *k3, int st, int row, uint32_t under); /* a channel's state: LIVE, faint (not known) or Off air; its top row's width */
+void ui_glow(float x, float y, float w, float h, float r, float k); /* New UI: the faint light behind the focused card */
 #endif

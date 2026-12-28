@@ -7,6 +7,7 @@
    what happened and sends it. A running line while the logs are sealed and sent, the reason when that failed. Any
    key or click closes it (the remote's OK drawn at its foot). It rises in and settles (0.3 s). */
 #include "screens/logcard.h"
+#include "core/theme.h"
 #include <SDL2/SDL.h>
 #include "core/app.h"
 #include "core/applog.h"
@@ -31,7 +32,7 @@
 static struct { int open, started, state, pick, sel; double at, doneAt, outAt; char out[16], err[200], url[600], screen[20]; } C; static SGlass glass;
 /* where this build's issues go, and what it says it is: each platform's own repo (an Android TV report filed on the
    webOS repo as "webOS" was the wrong place) */
-static const char *issues_url(void) { return strstr(plat_device_name(), "Android") ? "https://github.com/stremio-origin/androidtv/issues/new" : "https://github.com/stremio-origin/webos/issues/new"; }
+static const char *issues_url(void) { return strstr(plat_device_name(), "Android") ? "https://github.com/838gggm1436-source/androidtv/issues/new" : "https://github.com/838gggm1436-source/webos/issues/new"; }
 static const char *plat_label(void) { return strstr(plat_device_name(), "Android") ? "Android%20TV" : "webOS"; }
 #define CW 1040.0f /* the reasons' width; the region baked for the glass: CW x CH */
 #define CH 760.0f
@@ -93,7 +94,7 @@ static void card_size(float *w, float *h) {
   float lh40 = text_line_height(40) + 14, plh = 26 * 1.4f, hint = 44 + 50;
   if (C.pick) { float fw = CW - 2 * LP; int qn = text_wrap_count(T("What went wrong? Your logs go to the developer, sealed: only they can open them."), fw, 2, 26, 400, 0);
     *w = CW; *h = LP + lh40 + qn * plh + 30 + RROWS * (58 + 12) + 6 + 58 + hint; return; }
-  const char *p = T(C.state == 1 ? "Thank you. If you contact us on Discord or in GitHub issues, mention this reference." : "Sending your logs to the developer");
+  const char *p = T(C.state == 1 ? "Thank you. Mention this reference if you contact us." : "Sending your logs to the developer");
   float left = lh40, right = 0;
   if (C.state != -1) left += text_wrap_count(p, TW, 4, 26, 400, 0) * plh + 26;
   if (C.state == 1) { left += text_line_height(22) + 4 + text_line_height(60); right = QS + 16 + text_wrap_count(T("Scan to describe it on GitHub"), QS + 20, 2, 20, 500, 0) * 26; }
@@ -136,7 +137,7 @@ static void draw(void) {
       float px = SB_W / 2 - pw / 2, py = y + H / 2 - ph / 2 + 12 * (1 - k);
       hit_act(x, y, W, H, on_note_close, 0, 0); /* (a click outside its card closes it) */
       gfx_opacity_push(k); gfx_rrect(x, y, W, H, 32, BLACK_A(110));
-      gfx_shadow(px, py + 20, pw, ph, 26, 60, BLACK_A(150)); gfx_rrect(px, py, pw, ph, 26, RGBA(24, 22, 34, 250)); gfx_ring(px, py, pw, ph, 26, 1, WHITE_A(34));
+      gfx_shadow(px, py + 20, pw, ph, 26, 60, BLACK_A(150)); if (ui_new()) ui_glass_body(px, py, pw, ph, 26, 215, 1); else { gfx_rrect(px, py, pw, ph, 26, RGBA(24, 22, 34, 250)); gfx_ring(px, py, pw, ph, 26, 1, WHITE_A(34)); }
       float qx2 = rtl ? px + pw - 40 - QW : px + 40, qy2 = py + 40, t0x = rtl ? px + pw - 40 - QW - 36 : px + 40 + QW + 36, ty3 = py + 40;
       if (noteOk) qr_draw(noteUrl, qx2, qy2, QW, 14, 10); else { gfx_rrect(qx2, qy2, QW, QW, 14, WHITE_A(16)); text_draw_wrapped(T("No internet connection"), qx2 + QW / 2, qy2 + QW / 2 - 30, QW - 20, 2, 22, 500, WHITE_A(200), 0, ALIGN_CENTER, 30); }
       text_draw(T("Add a note (optional)"), t0x, ty3, 30, 700, WHITE_A(255), 0, tw3, al); ty3 += text_line_height(30) + 12;
@@ -148,7 +149,7 @@ static void draw(void) {
       gfx_opacity_pop(); }
     gfx_scale_pop(); gfx_offset_pop(); gfx_opacity_pop(); return; }
   text_draw(T(C.state == 1 ? "Sent to the developer" : "Share logs"), tx, ty, 40, 700, WHITE_A(255), -0.5f, tw, al); ty += text_line_height(40) + 14; /* (sent: that is the news; the reference is only for a conversation) */
-  const char *p = T(C.state == 1 ? "Thank you. If you contact us on Discord or in GitHub issues, mention this reference." : "Sending your logs to the developer");
+  const char *p = T(C.state == 1 ? "Thank you. Mention this reference if you contact us." : "Sending your logs to the developer");
   float plh = 26 * 1.4f; if (C.state != -1) { int pn = text_wrap_count(p, tw, 4, 26, 400, 0); text_draw_wrapped(p, tx, ty, tw, 4, 26, 400, WHITE_A(210), 0, al, plh); ty += pn * plh + 26; } /* (failed: there is no code to scan, only the reason) */
   if (C.state == 1) { /* the code rises in; its letters stand apart, always left to right */
     float t = (float)(app_now() - C.doneAt), k = ease_q(t / 0.3f), w = text_width(C.out, 60, 700, 12);

@@ -14,6 +14,7 @@
 #include "core/json.h"
 #include "core/i18n.h"
 #include "core/addons.h"
+#include "core/iptv.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,6 +103,7 @@ void sb_logout(void) {
   sb_forget_local();
 }
 static unsigned adGen; static int adGenOk; /* (see addon_gen) */
+void sb_addons_changed(void) { adGenOk = 0; } /* (the addon list was changed from outside: its number is made again) */
 void sb_forget_local(void) { profiles_account_leave(); /* (this account's profiles parked under its id, main in use: what follows is main's and the account's) */ if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); traktrows_forget(); store_remove("notifs"); /* (another account's new episodes and Trakt rows never show to the next one) */ /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); lib_invalidate(); adGenOk = 0; }
 /* addons */
 cJSON *sb_addons(void) { cJSON *a = store_node("addons"); return cJSON_IsArray(a) ? a : NULL; }
@@ -130,11 +132,13 @@ static void on_addons(int st, const unsigned char *b, size_t n, void *ud) {
   int changed = 0; addAdded = addRemoved = 0;
   if (!got || !cJSON_GetArraySize(got)) { changed = -1; fprintf(stderr, "[addons] sync failed (%d%s)\n", st, j ? ", no addon list" : ""); } /* no answer: said so, never "up to date" */
   else {
-    char *next = cJSON_PrintUnformatted(got); cJSON *cur = sb_addons(); char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
+    cJSON *merged = cJSON_Duplicate(got, 1); iptv_merge(merged);   /* (the IPTV account's own addon is not on the Stremio account: put back into every list that comes in) */
+    char *next = cJSON_PrintUnformatted(merged); cJSON *cur = sb_addons(); char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
     if (!curs || strcmp(curs, next)) {
-      const cJSON *a; cJSON_ArrayForEach(a, got) if (!cur || !has_addon(cur, js_str(a, "transportUrl", ""))) addAdded++;
-      if (cur) cJSON_ArrayForEach(a, cur) if (!has_addon(got, js_str(a, "transportUrl", ""))) addRemoved++;
-      store_set_node("addons", cJSON_Duplicate(got, 1)); store_flush(); changed = 1; adGenOk = 0; }
+      const cJSON *a; cJSON_ArrayForEach(a, merged) if (!cur || !has_addon(cur, js_str(a, "transportUrl", ""))) addAdded++;
+      if (cur) cJSON_ArrayForEach(a, cur) if (!has_addon(merged, js_str(a, "transportUrl", ""))) addRemoved++;
+      store_set_node("addons", merged); merged = NULL; store_flush(); changed = 1; adGenOk = 0; }
+    cJSON_Delete(merged);
     fprintf(stderr, "[addons] sync: %d on the account, %d added, %d removed%s\n", cJSON_GetArraySize(got), addAdded, addRemoved, changed ? "" : ", nothing changed");
     free(next); free(curs);
   }
@@ -187,12 +191,17 @@ static void def_set(CatalogDef *d, const char *title, const char *type, const ch
 /* every installed catalog a board can show, in addon order (as the official board): one asked with nothing chosen,
    or with the first option of each required property (Cinemeta's "year" with this year); never one that needs a
    search or a list of ids. from: how many to pass over first */
+/* the IPTV account's own addon (core/iptv.c): its films and series are the IPTV tab's, never a row of Home or a list of Discover (its live
+   channels stay in every list that asks for them: Live TV reads them from here) */
+static int iptv_addon(const cJSON *ad) { return !strcmp(js_str(js_obj(ad, "manifest"), "id", ""), IPTV_ADDON_ID); }
+static int iptv_tab_only(const cJSON *ad, const char *ctype) { return iptv_addon(ad) && ctype && strcmp(ctype, "tv") && strcmp(ctype, "channel"); }
+static int iptv_home_ok(const cJSON *ad, const char *ctype, const char *cid) { return !iptv_tab_only(ad, ctype) || iptv_home_has(ctype, cid); } /* (films and series of the IPTV account: on Home only the ones chosen in Settings) */
 static int board_defs(CatalogDef *out, int max, int from) {
   int n = 0, seen = 0; cJSON *a = sb_addons(); const cJSON *ad; if (!a) return 0; int ai = 0;
   cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad)) { ai++; continue; } const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat; char base[SB_ADDON_BASE], aq[SB_ADDON_Q]; addon_base(ad, base, sizeof base); addon_query(ad, aq, sizeof aq); int ci = 0;
     if (cats) cJSON_ArrayForEach(cat, cats) {
       const char *ctype = js_str(cat, "type", NULL), *cid = js_str(cat, "id", NULL); char ex[200];
-      if (ctype && cid && *ctype && *cid && addon_cat_default_extra(cat, ex, sizeof ex) == 0 && seen++ >= from && n < max) {
+      if (ctype && cid && *ctype && *cid && iptv_home_ok(ad, ctype, cid) && !(iptv_addon(ad) && max < 1000 && !strcmp(ctype, "tv")) /*IPTVLIVESKIP*/ && addon_cat_default_extra(cat, ex, sizeof ex) == 0 && seen++ >= from && n < max) {
         CatalogDef *d = &out[n++]; const char *nm = js_str(cat, "name", ""); char title[96], key[48], path[SB_ADDON_REQ], te[96], ie[300];
         snprintf(title, sizeof title, "%s%s%s", nm, *nm ? " · " : "", type_label(ctype)); { const char *aid = js_str(js_obj(ad, "manifest"), "id", NULL); unsigned long long h = 1469598103934665603ull; const char *parts[3] = { aid ? aid : base, ctype, cid }; /* (stable: an addon installed or removed elsewhere in the list changes no other catalog's key) */
           for (int q = 0; q < 3; q++) { for (const char *c = parts[q]; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ull; h = (h ^ 0x1f) * 1099511628211ull; }
@@ -203,14 +212,36 @@ static int board_defs(CatalogDef *out, int max, int from) {
     ai++; }
   return n;
 }
+/* the IPTV account's own catalogs of one type ("tv" live channels, "movie" films, "series"), in the account's order: the lists of the IPTV
+   tab (screens/iptvtab.c). A catalog's title is its own name (the tab says the type). 0 when the account's addon is not in or is switched off here */
+int sb_iptv_defs(const char *type, CatalogDef *out, int max) {
+  int n = 0; cJSON *a = sb_addons(); const cJSON *ad; if (!a || !type) return 0;
+  cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad) || !iptv_addon(ad)) continue; const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat; char base[SB_ADDON_BASE], aq[SB_ADDON_Q]; addon_base(ad, base, sizeof base); addon_query(ad, aq, sizeof aq);
+    if (cats) cJSON_ArrayForEach(cat, cats) {
+      const char *ctype = js_str(cat, "type", NULL), *cid = js_str(cat, "id", NULL); char ex[200];
+      if (!ctype || !cid || !*cid || strcmp(ctype, type) || addon_cat_default_extra(cat, ex, sizeof ex) != 0 || n >= max) continue;
+      CatalogDef *d = &out[n++]; const char *nm = js_str(cat, "name", ""); char key[48], path[SB_ADDON_REQ], te[96], ie[300]; unsigned long long h = 1469598103934665603ull; const char *parts[3] = { IPTV_ADDON_ID, ctype, cid };
+      for (int q = 0; q < 3; q++) { for (const char *c = parts[q]; *c; c++) h = (h ^ (unsigned char)*c) * 1099511628211ull; h = (h ^ 0x1f) * 1099511628211ull; }
+      snprintf(key, sizeof key, "h%016llx", h); addon_urlenc(ctype, te, sizeof te); addon_urlenc(cid, ie, sizeof ie); snprintf(path, sizeof path, "%s/catalog/%s/%s", base, te, ie);
+      def_set(d, *nm ? nm : cid, ctype, path, ex, addon_cat_extra(cat, "skip", NULL, NULL, NULL), key); def_q(d, aq); } }
+  return n;
+}
 /* Home: every installed catalog, in the addons' order (it showed the first 8 and dropped the rest) */
 int sb_home_defs(CatalogDef *out, int max) {
   int n = board_defs(out, max, 0);
-  if (!n) {
-    const char *defs[4][4] = { { "Popular · Movies", "movie", CINEMETA "/catalog/movie/top", "cin_m_top" }, { "Popular · Series", "series", CINEMETA "/catalog/series/top", "cin_s_top" },
-      { "Top Rated · Movies", "movie", CINEMETA "/catalog/movie/imdbRating", "cin_m_ir" }, { "Top Rated · Series", "series", CINEMETA "/catalog/series/imdbRating", "cin_s_ir" } };
-    for (int i = 0; i < 4 && n < max; i++) def_set(&out[n++], defs[i][0], defs[i][1], defs[i][2], NULL, 1, defs[i][3]);
-  }
+  { int has = 0; for (int i = 0; i < n && !has; i++) has = !strncmp(out[i].path, CINEMETA, strlen(CINEMETA));
+    if (!has) {
+      static CatalogDef cin[6]; char year[24]; time_t now = time(NULL); struct tm *tm = localtime(&now);
+      snprintf(year, sizeof year, "genre=%d", tm ? tm->tm_year + 1900 : 2026);
+      def_set(&cin[0], "Popular · Movies", "movie", CINEMETA "/catalog/movie/top", NULL, 1, "cin_m_top");
+      def_set(&cin[1], "Popular · Series", "series", CINEMETA "/catalog/series/top", NULL, 1, "cin_s_top");
+      def_set(&cin[2], "New · Movies", "movie", CINEMETA "/catalog/movie/year", year, 1, "cin_m_new");
+      def_set(&cin[3], "New · Series", "series", CINEMETA "/catalog/series/year", year, 1, "cin_s_new");
+      def_set(&cin[4], "Top Rated · Movies", "movie", CINEMETA "/catalog/movie/imdbRating", NULL, 1, "cin_m_ir");
+      def_set(&cin[5], "Top Rated · Series", "series", CINEMETA "/catalog/series/imdbRating", NULL, 1, "cin_s_ir");
+      int add = max < 6 ? max : 6, keep = n < max - add ? n : max - add;
+      memmove(out + add, out, sizeof *out * (size_t)keep); memcpy(out, cin, sizeof *out * (size_t)add); n = add + keep;
+    } }
   n += traktrows_defs(out + n, max - n); /* Trakt's rows last, as the official Trakt addon's come (none when the account has that addon) */
   return n;
 }
@@ -218,12 +249,12 @@ int sb_home_defs(CatalogDef *out, int max) {
    first as it is installed first), and the catalog's own genres; the listing is that catalog asked with them. Live
    types stay in All channels. A catalog is offered when it can be asked as it is (a required property: its first option,
    as the official app does) and never when it needs a search or a list of ids */
-static int disc_cat_ok(const cJSON *cat, char *ex, size_t cap) { const char *t = js_str(cat, "type", NULL), *id = js_str(cat, "id", NULL);
-  return t && id && *t && *id && strcmp(t, "tv") && strcmp(t, "channel") && addon_cat_default_extra(cat, ex, cap) == 0; }
+static int disc_cat_ok(const cJSON *ad, const cJSON *cat, char *ex, size_t cap) { const char *t = js_str(cat, "type", NULL), *id = js_str(cat, "id", NULL);
+  return t && id && *t && *id && strcmp(t, "tv") && strcmp(t, "channel") && !iptv_tab_only(ad, t) && addon_cat_default_extra(cat, ex, cap) == 0; }
 int sb_disc_types(char (*out)[16], int max) {
   int n = 0; cJSON *a = sb_addons(); const cJSON *ad; static const char *const first[] = { "movie", "series" };
   for (int f = 0; f < 3; f++) { if (a) cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad)) continue; const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat;
-      if (cats) cJSON_ArrayForEach(cat, cats) { char ex[200]; if (!disc_cat_ok(cat, ex, sizeof ex)) continue; const char *t = js_str(cat, "type", "");
+      if (cats) cJSON_ArrayForEach(cat, cats) { char ex[200]; if (!disc_cat_ok(ad, cat, ex, sizeof ex)) continue; const char *t = js_str(cat, "type", "");
         if (f < 2 ? strcmp(t, first[f]) : (!strcmp(t, "movie") || !strcmp(t, "series"))) continue; /* (films, then series, then the rest as met) */
         int dup = 0; for (int i = 0; i < n && !dup; i++) dup = !strcmp(out[i], t); if (!dup && n < max) copy_str(out[n++], 16, t); } } }
   if (!n && max >= 2) { copy_str(out[0], 16, "movie"); copy_str(out[1], 16, "series"); n = 2; }
@@ -233,7 +264,7 @@ int sb_disc_cats(const char *type, CatalogDef *out, char (*addon)[64], int max) 
   int n = 0, ai = 0; cJSON *a = sb_addons(); const cJSON *ad;
   if (a) cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad)) { ai++; continue; } const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat; char base[SB_ADDON_BASE], aq[SB_ADDON_Q]; addon_base(ad, base, sizeof base); addon_query(ad, aq, sizeof aq); int ci = 0;
     if (cats) cJSON_ArrayForEach(cat, cats) { char ex[200];
-      if (n < max && disc_cat_ok(cat, ex, sizeof ex) && !strcmp(js_str(cat, "type", ""), type)) {
+      if (n < max && disc_cat_ok(ad, cat, ex, sizeof ex) && !strcmp(js_str(cat, "type", ""), type)) {
         char key[48], path[SB_ADDON_REQ], te[96], ie[300]; const char *nm = js_str(cat, "name", ""), *cid = js_str(cat, "id", "");
         snprintf(key, sizeof key, "dc%d_%d", ai, ci); addon_urlenc(type, te, sizeof te); addon_urlenc(cid, ie, sizeof ie); snprintf(path, sizeof path, "%s/catalog/%s/%s", base, te, ie);
         def_set(&out[n], *nm ? nm : cid, type, path, ex, addon_cat_extra(cat, "skip", NULL, NULL, NULL), key); def_q(&out[n], aq);
