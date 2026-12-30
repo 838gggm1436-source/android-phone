@@ -1,8 +1,5 @@
-<<<<<<< PHONE
 #include <ctype.h>
-=======
 #include <sys/stat.h>
->>>>>>> TV
 #include "platform/plat.h"
 #include "core/net.h"
 #include "core/update.h"

@@ -2381,18 +2381,15 @@ static void start_video(void) {
   relay_drop(); if (!P.adopt && !P.isHls && !P.isTrailer && !P.isP2p && !strncmp(P.url, "http", 4) && strncmp(P.url, "http://127.0.0.1", 16) && relay_wanted() && hproxy_tap_url(P.url, NULL, NULL, P.relay, sizeof P.relay)) fprintf(stderr, "[player] through the app's relay (subtitles from the film's own bytes)\n"); else P.relay[0] = 0; P.liveStream = P.hlsVod = 0; liveTok++; for (int i = 0; i < LIVE_RELOADS; i++) liveRe[i] = -1e9;
   best_caps_probe(NULL, NULL); /* (once: kept) */
   video_start_silent(pw_wanted()); /* (to be held for its previews: it loads silent) */
-<<<<<<< PHONE
-  if (P.adopt) { fprintf(stderr, "[player] taking the preview's playback as it plays%s\n", adoptFull ? " (full screen already)" : ""); P.liveT0 = now_(); P.steadyAt = now_() - 1; growPending = !adoptFull; growAt = 0; planeAt = 0; memcpy(planeSent, growR, sizeof planeSent); 
+  if (P.adopt) { fprintf(stderr, "[player] taking the preview's playback as it plays%s\n", adoptFull ? " (full screen already)" : ""); P.liveT0 = now_(); P.steadyAt = now_() - 1; growPending = !adoptFull; growAt = 0; planeAt = 0; memcpy(planeSent, growR, sizeof planeSent);
 #ifdef SB_PHONE
     growPending = 0; growAt = 0; apply_aspect(); mo_set(&P.in, 1); /* (a phone: the preview has grown to the screen already, the picture full at once; no fade in, or the page would show round a wide film's picture) */
 #endif
-  } /* (it grows once the page under it is pictured) */ /* (already loaded and running) */
-  else if (dts_defer_wanted() || dv7_defer_wanted()) P.dts.deferUntil = now_() + 4; else video_load(play_url());
+  }
+  if (P.adopt && live_title()) iptv_comment_attach(); /* (a channel taken over from a preview is not loaded again: the commentary is told here) */
+  else if (!P.adopt && (dts_defer_wanted() || dv7_defer_wanted())) P.dts.deferUntil = now_() + 4;
+  else if (!P.adopt) load_live(play_url());
   liveLoadAt = P.adopt ? 0 : now_(); liveExtra = video_decoder_busy_left();
-=======
-  if (P.adopt) { fprintf(stderr, "[player] taking the preview's playback as it plays%s\n", adoptFull ? " (full screen already)" : ""); P.liveT0 = now_(); P.steadyAt = now_() - 1; growPending = !adoptFull; growAt = 0; planeAt = 0; memcpy(planeSent, growR, sizeof planeSent); } if (P.adopt && live_title()) iptv_comment_attach(); /* (a channel taken over from a preview is not loaded again: the commentary is told here) */ /* (it grows once the page under it is pictured) */ /* (already loaded and running) */
-  else if (dts_defer_wanted() || dv7_defer_wanted()) P.dts.deferUntil = now_() + 4; else load_live(play_url());
->>>>>>> TV
   P.ps.on = ps_wanted(); P.ps.v = 0; P.ps.t0 = now_(); sp_verify_reset();
   if (P.ps.on) { double fs = P.st.size > 0 ? P.st.size : P.size; ps_want(P.type, P.id, P.vid, best_dur(P.meta, P.type), P.url, fs); ps_hold(1); fprintf(stderr, "[player] its seek previews from a copy 2.5x lighter if one proves the same cut (the film %.1f GB%s)\n", fs / 1e9, film_heavy() ? ", heavy" : ""); } else ps_cancel(); /* (a light film: its own keyframes; a copy made ahead stops, never beside it) */
   P.pw.on = pw_wanted(); P.pw.held = 0; P.pw.t0 = now_(); P.pw.target = pw_target(); P.pw.eta = 0; P.pw.shown = 0; P.pw.etaShown = 0; P.pw.lastF = -1; P.pw.made = 0; P.pw.slips = 0; P.pw.holdT = 0; P.pw.gainAt = now_(); if (P.pw.on) fprintf(stderr, "[player] previews first: waiting for %d %% of them, the film loading meanwhile (OK plays at once)\n", P.pw.target);
@@ -2713,16 +2710,15 @@ int player_cast_state(double *pos, double *du, char *title, int cap) {
   *pos = video_time(); *du = dur();
   return vs == VID_ENDED ? 4 : vs == VID_ERROR ? 5 : paused() ? 3 : vs == VID_LOADING || vs == VID_BUFFERING ? 1 : 2;
 }
-<<<<<<< PHONE
 static void finish_close(void) {
 #ifdef SB_PHONE
   pre_reset(); /* (the next episode made ahead: what's made kept, the rest let go) */
 #endif
- if (hub_on() && hub_player_mode()) hub_close(); /* (one from Home stays: it is the page) */ { extern void detail_refresh_watched(void); detail_refresh_watched(); } /* the title page under it: its ticks as they are now */
+  if (hub_on() && hub_player_mode()) hub_close(); /* (one from Home stays: it is the page) */ { extern void detail_refresh_watched(void); detail_refresh_watched(); } /* the title page under it: its ticks as they are now */
 #ifdef SB_PHONE
   { void pplat_fullscreen(int on); pplat_fullscreen(0); } /* upright again only once the player is gone (a failure keeps it sideways) */
 #endif
-  sync_stop(0); gfx_target_free(&handSnap); mo_set(&handA, 0); if (!keepVideo) video_unload(); keepVideo = 0; /* (back into its preview: it plays on there) */ asssubs_close(); relay_drop(); if (mkv) { prevspike_stop(); sp_close(); mkv_close(mkv); mkv = NULL; }
+  sync_stop(0); as_stop(); gfx_target_free(&handSnap); mo_set(&handA, 0); if (!keepVideo) video_unload(); keepVideo = 0; /* (back into its preview: it plays on there) */ asssubs_close(); relay_drop(); if (mkv) { prevspike_stop(); sp_close(); mkv_close(mkv); mkv = NULL; }
 #ifdef SB_PHONE
   if (P.isP2p || P.resolving) p2p_player_closed(); /* (a torrent downloading meanwhile keeps going) */
 #else
@@ -2733,9 +2729,6 @@ static void finish_close(void) {
   { extern int phPlayerLayout; void phone_relayout(void); phPlayerLayout = 0; phone_relayout(); } /* the pages' own layout again (sideways too) */
 #endif
 }
-=======
-static void finish_close(void) { if (hub_on() && hub_player_mode()) hub_close(); /* (one from Home stays: it is the page) */ { extern void detail_refresh_watched(void); detail_refresh_watched(); } /* the title page under it: its ticks as they are now */ sync_stop(0); as_stop(); gfx_target_free(&handSnap); mo_set(&handA, 0); if (!keepVideo) video_unload(); keepVideo = 0; /* (back into its preview: it plays on there) */ asssubs_close(); relay_drop(); if (mkv) { prevspike_stop(); sp_close(); mkv_close(mkv); mkv = NULL; } p2p_player_closed(); p2pTok++; metaTok++; P.open = 0; P.closing = 0; if (P.meta) cJSON_Delete(P.meta); P.meta = NULL; subs_free(P.cues, P.ncues); free(P.ext); free(P.adx); srcs_free(); cols_clear(); memset(&P, 0, sizeof P); sub_reset(); free(extAss); extAss = NULL; app_refresh_boards(); }
->>>>>>> TV
 static int closeNext, closeSim, closeArt; static double closeAt, closeT0; /* closeArt: closed on the loading screen (its line and words fade as the logo flies back) */
 /* what plays, for a crash report's context (core/crashrep.c reads the last such line): its kind, container, picture and
    sound, and torrent / HLS / direct / the phone's file; never a title or an address */
@@ -2945,14 +2938,10 @@ static void css(void) {
     int st = P.live && !paused() && vs == VID_BUFFERING && now_() > P.seekTxtUntil + 2;
     if (!st && vs == VID_PLAYING) { double ahead = video_buffered_end() - video_time(); P.bufBefore = ahead > 0 ? ahead : 0; }
     if (st && !P.stallAt) P.stallAt = now_();
-<<<<<<< PHONE
-    if (!st && P.stallAt) { double d = now_() - P.stallAt; P.stallAt = 0; if (d >= 0.5) { P.stalls++; P.waited += d; char tt[32]; fmt_time(video_time(), tt, sizeof tt); fprintf(stderr, "[stall] %.1f s, buffer %.1f s before, at %s\n", d, P.bufBefore, tt); } } }
+    if (!st && P.stallAt) { double d = now_() - P.stallAt; P.stallAt = 0; if (d >= 0.5) { P.stalls++; P.waited += d; if (vs == VID_PLAYING && live_title()) as_redo(); char tt[32]; fmt_time(video_time(), tt, sizeof tt); fprintf(stderr, "[stall] %.1f s, buffer %.1f s before, at %s\n", d, P.bufBefore, tt); } } }
 #ifdef SB_PHONE
   P.phWait = wait || !P.live; mo_to(&P.bufA, 0, .2f, C_EASE, 0); /* a phone shows the wait on its play button */
 #else
-=======
-    if (!st && P.stallAt) { double d = now_() - P.stallAt; P.stallAt = 0; if (d >= 0.5) { P.stalls++; P.waited += d; if (vs == VID_PLAYING && live_title()) as_redo(); char tt[32]; fmt_time(video_time(), tt, sizeof tt); fprintf(stderr, "[stall] %.1f s, buffer %.1f s before, at %s\n", d, P.bufBefore, tt); } } }
->>>>>>> TV
   if (wait) mo_to(&P.bufA, 1, .2f, C_EASE, .3f); else mo_to(&P.bufA, 0, .2f, C_EASE, 0);
 #endif
   mo_to(&P.skA, P.skOn ? 1 : 0, stripQuick ? .12f : seekK.v > 0.02f ? .45f : .16f, C_EASE, 0); mo_to(&P.skS, P.skOn ? 1 : 0, .2f, C_SEEK, 0);
@@ -3091,17 +3080,12 @@ void player_tick(float dt) {
   if (vs == VID_ERROR && !P.failed && P.started && P.isP2p && !P.p2pRetried && p2p_moved_recently()) { /* the torrent's storage moved (a USB drive pulled out): the same stream once more, same moment */
     P.p2pRetried = 1; P.startAt = P.lastPos > 0 ? P.lastPos : 0; P.didResume = 0; P.live = 0; fprintf(stderr, "[player] stream error after the torrent storage moved: again at %.0f s\n", P.startAt); load_live(P.url); tv_text_again(); vs = video_state(); }
   if (vs == VID_ERROR && !P.failed && P.started && live_reload("stream error")) vs = video_state();
-<<<<<<< PHONE
-  /* a channel whose stream loaded and never started (this TV's player buffering on, no error): its next stream, as an
+  /* a channel whose stream loaded and never started (this player buffering on, no error): its next stream, as an
      error would (the server noted, its streams tried last from now on) */
   if (liveLoadAt > 0 && live_title() && !P.isTrailer && P.started && !P.live && !P.failed && !video_live() && now_() - liveLoadAt > (getenv("SB_LIVE_WAIT") ? atof(getenv("SB_LIVE_WAIT")) : LIVE_START_WAIT) + liveExtra + (video_load_completed() ? 6 : 0)) {
     liveLoadAt = 0; fprintf(stderr, "[player] the channel's stream did not start in %.0f s (%.0f s more for a held decoder)\n", LIVE_START_WAIT, liveExtra); if (liveExtra <= 0 && !video_load_completed()) live_host_failed(P.url); fail(T("This channel isn't answering right now")); vs = video_state(); }
-  if (vs == VID_ERROR && !P.failed && P.started && P.relay[0] && !P.relayOff) { P.relayOff = 1; hproxy_tap_off(P.relay); fprintf(stderr, "[player] error through the relay: the file straight\n"); video_load(P.url); tv_text_again(); vs = video_state(); } /* (as before the relay) */
-  if (vs == VID_ERROR && !P.failed && P.started) { if (P.alt[0] && !P.altTried) { P.altTried = 1; fprintf(stderr, "[player] error, the fallback URL\n"); video_load(P.alt); tv_text_again(); } else { if (!P.errAt) P.errAt = now_(); if (!P.sizeTok || P.sizeAns || now_() - P.errAt > 4) fail(fail_reason()); } } /* the first URL failed: the same file the other way; the reason waits for the server's answer (4 s at most) */
-=======
   if (vs == VID_ERROR && !P.failed && P.started && P.relay[0] && !P.relayOff) { P.relayOff = 1; hproxy_tap_off(P.relay); fprintf(stderr, "[player] error through the relay: the file straight\n"); load_live(P.url); tv_text_again(); vs = video_state(); } /* (as before the relay) */
   if (vs == VID_ERROR && !P.failed && P.started) { if (P.alt[0] && !P.altTried) { P.altTried = 1; fprintf(stderr, "[player] error, the fallback URL\n"); load_live(P.alt); tv_text_again(); } else { if (!P.errAt) P.errAt = now_(); if (!P.sizeTok || P.sizeAns || now_() - P.errAt > 4) fail(fail_reason()); } } /* the first URL failed: the same file the other way; the reason waits for the server's answer (4 s at most) */
->>>>>>> TV
   /* a channel that loaded and shows no picture 12 s on (it answers, then nothing: a dead origin behind a CDN, a key
      refused, a playlist that never moves): its next stream, as an error would; the preview gives up the same way */
   if (live_title() && !P.isTrailer && P.started && !P.live && !P.failed && P.vidAt && !video_live() && now_() - P.vidAt > 12) { P.vidAt = 0; fail(T("This channel isn't broadcasting right now")); }

@@ -16,11 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 
-<<<<<<< PHONE
-#define REST 0.45     /* the remote rests this long on a channel before its preview is looked for */
-=======
 #define REST 0.35     /* the remote rests this long on a channel before its preview is looked for; and before the one playing gives way to it */
->>>>>>> TV
 #define STEADY 0.35   /* playing this long before it shows (the TV says playing a few frames before the picture) */
 #if defined(SB_PHONE)
 #define LOADWAIT 9.0  /* a phone: loaded and not started in this long, the channel's next stream (libVLC on a phone takes 2-6 s to its first picture on a slow stream: room for it) */

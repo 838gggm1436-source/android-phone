@@ -1,8 +1,5 @@
-<<<<<<< PHONE
 #include <strings.h>
-=======
 #include "core/iptv.h"
->>>>>>> TV
 #include "core/live.h"
 #include "core/app.h"
 #include "core/i18n.h"
@@ -223,22 +220,14 @@ static int seg_ok(const char *pl, const char *plUrl, const char *hdrs) {
   Probe *r = malloc(sizeof *r); if (!r) return 1; int got = fetch(abs, hdrs, r, 2048), ok = got && media_kind(r->b, r->n) > 0; if (!got) why_http("segment", r); else if (!ok) snprintf(whyNo, WHY_N, "segment is not media"); free(r); return ok; /* (a page or an error text in its place: no) */
 }
 /* a stream sends a picture: a media playlist whose newest segment is media; a master one: one of its first three
-<<<<<<< PHONE
    variants that is (one dead rendition no longer condemns the others); any other body that is not text nor a radio's
    sound alone */
 static int works_try(const Stream *s);
 static int works(const Stream *s) { probeUnsure = 0; int ok = works_try(s); return ok ? 1 : probeUnsure ? -1 : 0; } /* 1 a picture, 0 none, -1 could not tell */
 static int works_try(const Stream *s) {
   if (!strncmp(s->url, "ytid:", 5)) return 1; /* (YouTube: played by its own way) */
-=======
-   variants that is (one dead rendition no longer condemns the others); any other body that is not text */
-static int works(const Stream *s) {
-  if (!strncmp(s->url, "ytid:", 5)) return 1; /* (YouTube: played by the TV's own way) */
-  /* the IPTV account's own streams are not checked ahead: the check was a playlist, a variant and a segment fetched one after the
-     other (and a second connection to a panel that often allows one), then the player fetched the same again: seconds of every
-     channel start. The player is the check; its failover takes the account's other format if this one does not play */
+  /* the IPTV account's own streams are not checked ahead: the player is the check */
   if (iptv_owns_url(s->url)) return 1;
->>>>>>> TV
   if (strncmp(s->url, "http", 4)) return 0;
   const char *hd = s->hdrs[0] ? s->hdrs : NULL;
   Probe *r = malloc(sizeof *r); if (!r) return 0; int ok = 0; whyNo[0] = 0;
@@ -370,14 +359,9 @@ static void probe_tick(void);
 static void recheck_tick(void) { static double t0, lastAt; static int next; double now = now_s(); if (!t0) t0 = now;
   if (now - t0 < 15 || now - lastAt < 2 || next >= ncat) return;
   { extern int hub_on(void); extern float app_idle(void); if (player_open() || hub_on() || app_idle() < 3) return; } /* (only when nothing moves: a list's items are 100-450 ms of work on a TV, never under the grid, a preview or a film) */
-<<<<<<< PHONE
-  lastAt = now; if (cats[next].def.url[0]) sb_catalog_recheck(cats[next].def.url, cats[next].def.type, 500, on_cat, ctok(next)); next++; }
-void live_tick(void) { recheck_tick();
-=======
   lastAt = now; if (cats[next].def.url[0]) sb_catalog_recheck(cats[next].def.url, cats[next].def.type, MAXCH, on_cat, ctok(next)); next++; }
 void live_tick(void) { ask_tick(); if (askNext >= ncat) recheck_tick();
   { static int lg = -1; static double at; if (lg < 0) lg = getenv("SB_LIVELOG") != NULL; if (lg && now_s() - at > 2) { at = now_s(); pthread_mutex_lock(&L.mu); fprintf(stderr, "[livelog] search: asked %d peek %d streams %d next %d found %d busy %d done %d tok %u | preview %d\n", L.asked, L.peek, L.ns, L.next, L.found, L.busy, L.done, L.tok, PK.st); pthread_mutex_unlock(&L.mu); } } /* (development) */
->>>>>>> TV
   probe_tick(); switch_tick();
   if (waitPic) { if (player_live() || !player_open() || now_s() - waitAt > 15) { waitPic = 0; card.tuning = 0; card.at = now_s(); } } /* the picture runs: tuned */
   if (!L.asked) { if (card.on && !card.tuning && now_s() - card.at > (card.backHint ? 3.5 : 4.0)) card.on = 0; return; }

@@ -1,0 +1,115 @@
+name: Build Android Phone APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths-ignore: ['**.md', '**.txt']
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 90
+    env:
+      ORIGIN_BUILD: /home/runner/origin-build
+      NDK_VER: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jdk cmake ninja-build python3 unzip xz-utils bzip2 curl
+
+      - name: Prepare the build folder (SDK, NDK, Gradle, sources)
+        run: |
+          set -euo pipefail
+          P="$ORIGIN_BUILD"
+          mkdir -p "$P/src" "$P/mac" "$P/android/sdk/cmdline-tools"
+          cd "$P/android"
+          curl -fsSL -o cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q cmdline.zip -d sdk/cmdline-tools
+          mv sdk/cmdline-tools/cmdline-tools sdk/cmdline-tools/latest
+          curl -fsSL -o gradle.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
+          unzip -q gradle.zip
+          cd "$P/src"
+          curl -fsSL -O https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2
+          curl -fsSL -O https://curl.se/download/curl-8.11.1.tar.xz
+          curl -fsSL -O https://github.com/libsdl-org/SDL/releases/download/release-2.30.12/SDL2-2.30.12.tar.gz
+          mkdir -p "$P/mac/SDL2-2.30.12"
+          tar -xzf SDL2-2.30.12.tar.gz -C "$P/mac/SDL2-2.30.12" --strip-components 1
+
+      - name: Install Android SDK parts
+        run: |
+          set -euo pipefail
+          SM="$ORIGIN_BUILD/android/sdk/cmdline-tools/latest/bin/sdkmanager"
+          SDK="$ORIGIN_BUILD/android/sdk"
+          yes | "$SM" --sdk_root="$SDK" --licenses >/dev/null || true
+          CSDK=$(grep -oE 'compileSdk(Version)?[ =]+[0-9]+' android-phone/app/build.gradle | grep -oE '[0-9]+$' | head -1 || true)
+          CSDK=${CSDK:-35}
+          echo "compileSdk: $CSDK"
+          "$SM" --sdk_root="$SDK" --install "ndk;$NDK_VER" "platform-tools" "platforms;android-$CSDK" "build-tools;34.0.0"
+
+      - name: Private keys (optional, from repository secrets)
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          : > "$ORIGIN_BUILD/keys.env"
+          [ -z "$TRAKT_CLIENT_ID" ] || echo "TRAKT_CLIENT_ID=$TRAKT_CLIENT_ID" >> "$ORIGIN_BUILD/keys.env"
+          [ -z "$TMDB_API_KEY" ] || echo "TMDB_API_KEY=$TMDB_API_KEY" >> "$ORIGIN_BUILD/keys.env"
+
+      - name: Cache native libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/phone-arm64-v8a/deps
+            build/phone-armeabi-v7a/deps
+          key: phone-deps-${{ hashFiles('tools/phone/build-deps.sh') }}
+
+      - name: Signing key (permanent, from repository secret)
+        env:
+          KS_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/.android ~/.config/.android
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ~/.android/debug.keystore
+            cp ~/.android/debug.keystore ~/.config/.android/debug.keystore
+            echo "Using the permanent signing key"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "ERROR: DEBUG_KEYSTORE_B64 secret is missing"; exit 1
+          else
+            echo "WARNING: no signing secret, a temporary key will be used"
+          fi
+
+      - name: Build SDL2, curl, mbedTLS
+        run: |
+          bash tools/phone/build-deps.sh arm64-v8a
+          bash tools/phone/build-deps.sh armeabi-v7a
+
+      - name: Build the app (64-bit and 32-bit)
+        run: |
+          bash tools/phone/build.sh arm64-v8a
+          bash tools/phone/build.sh armeabi-v7a
+
+      - name: Package the APKs
+        env:
+          EXPECTED_CERT_SHA256: ${{ secrets.EXPECTED_CERT_SHA256 }}
+        run: |
+          if [ -n "$EXPECTED_CERT_SHA256" ]; then
+            GRADLE_ARGS="-PreleaseCertSha256=$EXPECTED_CERT_SHA256" bash tools/phone/apk.sh debug
+          else
+            bash tools/phone/apk.sh debug
+          fi
+
+      - name: Upload the APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: f1-android-phone-apk
+          path: dist/stremio-origin-phone-*-debug.apk
+          if-no-files-found: error

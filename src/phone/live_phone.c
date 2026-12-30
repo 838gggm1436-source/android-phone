@@ -90,9 +90,9 @@ static void state_mark(const char *id, float x, float y, float r, int playing) {
   gfx_opacity_pop(); }
 
 /* ---- the catalogs as tabs (pointing at core's channels; the favourites and recent ones their own small copies) ---- */
-#define MAXTAB 70
+#define MAXTAB 1010
 typedef struct { char name[96]; const LiveCh **p; LiveCh *own; int n; } Tab;
-static Tab tab[MAXTAB]; static int ntab, tabTot; static unsigned tabSig;
+static Tab tab[MAXTAB]; static int ntab, tabTot; static unsigned tabSig, tabRev;
 static void tab_free(Tab *t) { free(t->p); free(t->own); memset(t, 0, sizeof *t); }
 static Tab *tab_new(const char *name, int n) { if (ntab >= MAXTAB || n <= 0) return NULL; Tab *t = &tab[ntab]; memset(t, 0, sizeof *t); t->p = malloc(sizeof(LiveCh *) * (size_t)n); if (!t->p) return NULL; snprintf(t->name, sizeof t->name, "%s", name); ntab++; return t; }
 static void tab_items(const char *name, const ItemList *l) {
@@ -116,13 +116,13 @@ static void tabs_build(void) {
   ItemList r; if (live_recent(&r)) tab_items(T("Recent"), &r); itemlist_clear(&r);
   for (int c = 0; c < live_catalogs(); c++) { const char *tt; const LiveCh *ch; char b[96]; int n = live_catalog(c, &tt, &ch); if (n <= 0) continue; Tab *t = tab_new(short_name(tt, b, sizeof b), n); if (t) for (int i = 0; i < n; i++) t->p[t->n++] = &ch[i]; }
   if (allAt >= 0 && tab[allAt].n > 1) { Tab *az = tab_new("A–Z", tab[allAt].n); if (az) { memcpy(az->p, tab[allAt].p, sizeof(LiveCh *) * (size_t)tab[allAt].n); az->n = tab[allAt].n; qsort(az->p, (size_t)az->n, sizeof(LiveCh *), cmp_name); } }
-  tabTot = tot; tabSig = kept_sig();
+  tabTot = tot; tabSig = kept_sig(); tabRev = live_rev();
 }
 /* the tabs as they should be now: built again when the catalogs grew or a favourite or recent one changed (a tab is
    known by its name: the one shown stays) */
 static int tabs_fresh(int *cur) {
   static double at; if (ntab && app_now() - at < 0.5) return 0; at = app_now();
-  if (ntab && all_total() == tabTot && kept_sig() == tabSig) return 0;
+  if (ntab && all_total() == tabTot && kept_sig() == tabSig && tabRev == live_rev()) return 0;
   char keep[96] = ""; if (cur && *cur >= 0 && *cur < ntab) snprintf(keep, sizeof keep, "%s", tab[*cur].name);
   tabs_build(); if (cur) { *cur = 0; for (int i = 0; i < ntab; i++) if (keep[0] && !strcmp(tab[i].name, keep)) *cur = i; } return 1; }
 static int tab_find(int t, const char *id) { if (t < 0 || t >= ntab || !id || !*id) return -1; for (int i = 0; i < tab[t].n; i++) if (!strcmp(tab[t].p[i]->id, id)) return i; return -1; }
@@ -442,3 +442,5 @@ void ph_live_panel_state(int on) { panelOn = on; }
 /* the TV's All channels grid (screens/livehub.c, not on a phone): it never covers the page, the frame's clear is the page's */
 int hub_covers_page(void) { return 0; }
 uint32_t hub_frame_clear(uint32_t page, int live) { (void)live; return page; }
+int hub_typing(void) { return 0; }
+void hub_text(const char *utf8) { (void)utf8; }

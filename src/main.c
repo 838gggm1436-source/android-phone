@@ -360,24 +360,21 @@ int main(int argc, char **argv) {
   if (getenv("SB_SUPCARD_FIT")) { extern int supportcard_fit_check(const char *assetDir); int bad = supportcard_fit_check(plat_asset_dir()); return bad ? 2 : 0; } /* (development / test: the support card's words in every language against the card) */
   text_set_rtl(i18n_rtl()); icon_init(plat_asset_dir()); sb_init(); { extern void taste_init(void); taste_init(); } /* (Taste: after the store and the profiles) */
   crashrep_stage("account"); app_init(); player_init(); crashrep_stage("frame");
-<<<<<<< PHONE
 #ifdef SB_PHONE
   phone_register(); /* the phone's own screens in the TV screens' places */
-#else
-  app_register(SCR_LOGIN, &loginScreen); app_register(SCR_HOME, &homeScreen); app_register(SCR_DISC, &discScreen); app_register(SCR_LIB, &libScreen);
-  app_register(SCR_DETAIL, &detailScreen); app_register(SCR_SIM, &simScreen); app_register(SCR_SEARCH, &searchScreen); app_register(SCR_SET, &setScreen); app_card_menu_hook = cwmenu_show;
-#endif
-  if (sb_signed_in() || getenv("SB_SKIP_LOGIN")) { app_go(SCR_HOME, NULL, 1); splash_start(1, 0); } /* SB_SKIP_LOGIN: the default rows without an account (development) */
+  app_register(SCR_FILES, &filesScreen); app_register(SCR_IPTVHOME, &iptvHomeScreen);
+  app_register(SCR_IPTV, &iptvScreen); app_register(SCR_IPTVTAB, &iptvTabScreen);
+  iptv_boot(); /* (the IPTV account's addon and the commentary settings) */
+  if (iptv_configured() || sb_signed_in() || getenv("SB_SKIP_LOGIN")) { app_go(iptv_configured() && !sb_signed_in() ? SCR_IPTVTAB : SCR_HOME, NULL, 1); splash_start(1, 0); }
   else { app_splash_done = 1; app_go(SCR_LOGIN, NULL, 1); }
-=======
+#else
   app_register(SCR_FILES, &filesScreen); app_register(SCR_IPTVHOME, &iptvHomeScreen);
   app_register(SCR_LOGIN, &loginScreen); app_register(SCR_HOME, &homeScreen); app_register(SCR_DISC, &discScreen); app_register(SCR_LIB, &libScreen);
   app_register(SCR_DETAIL, &detailScreen); app_register(SCR_SIM, &simScreen); app_register(SCR_SEARCH, &searchScreen); app_register(SCR_SET, &setScreen); app_register(SCR_IPTV, &iptvScreen); app_register(SCR_IPTVTAB, &iptvTabScreen); app_card_menu_hook = cwmenu_show;
   iptv_boot(); /* (the IPTV account's addon and the commentary settings) */
-  /* IPTV-only fork: with an account, straight to the channels; without one, the IPTV account page (no Stremio sign-in) */
   if (iptv_configured() || getenv("SB_SKIP_LOGIN")) { extern void topnav_start(void); topnav_start(); splash_start(1, 0); }
   else { app_splash_done = 1; app_go(SCR_IPTV, IPTV_FROM_LOGIN, 1); }
->>>>>>> TV
+#endif
 
   const char *shot = getenv("SB_SHOT"); int shotAt = shot ? atoi(getenv("SB_SHOT_FRAME") ? getenv("SB_SHOT_FRAME") : "40") : -1;
   const char *script = getenv("SB_SCRIPT");

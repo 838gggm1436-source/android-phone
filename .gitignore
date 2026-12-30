@@ -1,5 +1,11 @@
 build/
 dist/
 *.o
+*.apk
 .DS_Store
+.secrets.json
+local.properties
+android-phone/local.properties
+.wrangler/
 tools/crashrelay/.wrangler/
+subs-worker/.wrangler/

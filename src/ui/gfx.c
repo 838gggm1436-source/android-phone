@@ -256,17 +256,9 @@ void gfx_invalidate_state(void) { curProg = -1; curTex = 0; } /* someone else dr
 double gfx_flush_ms(int reset) { double v = flushN ? flushMs : 0; if (reset) { flushMs = 0; flushN = 0; } return v; }
 void gfx_set_screen_fbo(GLuint fbo) { if (curFbo == screenFbo) curFbo = fbo; screenFbo = fbo; }
 void gfx_begin(uint32_t c) {
-<<<<<<< PHONE
+  theme_sync(); c = theme_shape(c); /* (the theme read once a frame: a change from Settings shows from the next one) */
   glBindFramebuffer(GL_FRAMEBUFFER, screenFbo); curFbo = screenFbo; sd = 0; glViewport(0, 0, surfW, surfH); /* (each frame: a blit or a turn may have left another) */
   scrDirty = 0; frameCounter++; pool_age(); vboCur = (vboCur + 1) % 3; if (clientVtx != 1) bind_buf(vbos[vboCur]); vboOff = 0; /* this frame's buffer: the GPU finished with it two frames ago */
-=======
-  theme_sync(); c = theme_shape(c); /* (the theme read once a frame: a change from Settings shows from the next one) */
-  if (frameCounter > 30) { static const int OPT[3] = { P_BLUR, P_GLARE, P_LIQUID }; for (int i = 0; i < 3; i++) if (!optState[OPT[i]]) { opt_ready(OPT[i]); break; } } /* (the effects' programs: one a frame, once the start is drawn) */
-  recOn = recWant && !getenv("SB_NOCLEAR"); recSpilled = 0; recSame = 0; recClear = c; recSc[0] = 0; recNB = 0; recNV = 0; /* (the frame's batches, kept: see gfx_still) */
-  if (!recOn) glBindFramebuffer(GL_FRAMEBUFFER, screenFbo);
-  curFbo = screenFbo; sd = 0; /* (the screen's is drawn into now, kept frame or not: targets begin from it) */
-  scrDirty = 0; frameCounter++; pool_age(); vboCur = (vboCur + 1) % 3; glBindBuffer(GL_ARRAY_BUFFER, vbos[vboCur]); vboOff = 0; /* this frame's buffer: the GPU finished with it two frames ago */
->>>>>>> TV
   nvtx = 0; curProg = -1; curTex = 0; nclip = 0; nopac = 0; curOpac = 1; noff = 0; curOx = curOy = 0; nsc = 0; curSx = curSy = 1; drawCalls = quadsDrawn = 0; fillFrames++;
   glDisable(GL_SCISSOR_TEST);
   static int noClear = -1; if (noClear < 0) noClear = getenv("SB_NOCLEAR") != NULL;
@@ -430,13 +422,8 @@ static int nine(int kind, float x, float y, float w, float h, float r, float t, 
 }
 /* square fills: small ones join the alpha batch (one texel that is fully on), big ones keep the cheapest program */
 static void plain(float x, float y, float w, float h, uint32_t c00, uint32_t c10, uint32_t c01, uint32_t c11) {
-<<<<<<< PHONE
-  if (w * h < 250000.0f && atlas_pages()) { int page = (curProg == P_ALPHA && nvtx) ? atlas_page_of(curTex) : -1; if (page < 0) page = stickyPage;
-    float u, v; atlas_solid_uv(page, &u, &v); quad(P_ALPHA, atlas_tex(page), x, y, w, h, 0, 0, 0, 0, c00, c10, c01, c11, u, v, u, v); return; }
-=======
   if (w * h < 250000.0f && atlas_pages()) { int page = (curProg == P_ALPHA && nvtx) ? atlas_page_of(curTex) : -1; if (page < 0) page = stickyPage; if (!atlas_tex(page)) page = 0; /* (a page let go: the first) */
     float u, v; atlas_solid_uv(page, &u, &v); quad(P_ALPHA, atlas_tex(page), x, y, w, h, 0, 0, 0, 0, theme_shape(c00), theme_shape(c10), theme_shape(c01), theme_shape(c11), u, v, u, v); return; }
->>>>>>> TV
   quad(P_PLAIN, 0, x, y, w, h, 0, 0, 0, 0, c00, c10, c01, c11, 0, 0, 1, 1);
 }
 void gfx_rect(float x, float y, float w, float h, uint32_t c) { if (invisible(c) || clipped_out(x, y, w, h)) return; plain(x, y, w, h, c, c, c, c); }

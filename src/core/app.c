@@ -349,19 +349,14 @@ static void toast_draw(void) {
     y = phone_free_bottom() - 18 - h + 40 * (1 - a); } /* up from the bottom, into the free room just above the bar (and its row of choices), or the player's controls */
 #endif
   gfx_opacity_push(a);
-<<<<<<< PHONE
 #ifdef SB_PHONE
   { extern void ph_glass_grab_liquid(void); extern void ph_liquid_bubble(float x, float y, float w, float h, float r, float press); /* the bar's liquid glass: what is under it, bent */
     if (!player_open()) { gfx_opacity_pop(); ph_glass_grab_liquid(); gfx_opacity_push(a); } /* (the player's film is not in the page: its own glass look there) */
     ph_liquid_bubble(x, y, w, h, rr, 0); gfx_rrect(x, y, w, h, rr, RGBA(14, 12, 20, 110)); } /* (a touch darker: its words read over anything) */
 #else
   gfx_shadow(x, y + 16, w, h, rr, 40, BLACK_A(115));
-  gfx_rrect(x, y, w, h, rr, RGB(0x1f, 0x1c, 0x28)); gfx_rrect_v(x, y, w, h, rr, WHITE_A(16), WHITE_A(0)); gfx_ring(x, y, w, h, rr, 1, WHITE_A(22));
+  if (ui_new()) ui_glass_body(x, y, w, h, rr, 215, 1); else { gfx_rrect(x, y, w, h, rr, RGB(0x1f, 0x1c, 0x28)); gfx_ring(x, y, w, h, rr, 1, WHITE_A(15)); }
 #endif
-=======
-  gfx_shadow(x, y + 16, w, h, 18, 40, BLACK_A(115));
-  if (ui_new()) ui_glass_body(x, y, w, h, 18, 215, 1); else { gfx_rrect(x, y, w, h, 18, RGB(0x1f, 0x1c, 0x28)); gfx_ring(x, y, w, h, 18, 1, WHITE_A(15)); }
->>>>>>> TV
   float cx = rtl ? x + w - 28 : x + 28; /* the pen: left to right, or right to left */
   if (toastKind) { float ix = rtl ? cx + 6 - 26 : cx - 6, iy = y + h / 2 - 13;
     if (toastKind == TK_WORK) { /* a faint ring whose top quarter turns */
@@ -988,15 +983,11 @@ void app_go(Scr s, const void *params, int noStack) {
   int xf = app_splash_done && (old != s || s == SCR_DETAIL) && old != SCR_LOGIN && !shared; /* a title opened from a title moves too */
 #else
   int xf = app_splash_done && old != s && old != SCR_LOGIN && !shared;
-<<<<<<< PHONE
 #endif
-  { int tab = (old == SCR_HOME || old == SCR_DISC || old == SCR_LIB) && (s == SCR_HOME || s == SCR_DISC || s == SCR_LIB);
+  { int tab = (old == SCR_HOME || old == SCR_DISC || old == SCR_LIB || old == SCR_IPTVTAB) && (s == SCR_HOME || s == SCR_DISC || s == SCR_LIB || s == SCR_IPTVTAB);
 #ifdef SB_PHONE
     { extern int phoneSwipeBack; if (phoneSwipeBack) tab = 1; } /* swiped back: nothing flies across, the page under is already in place */
 #endif
-=======
-  { int tab = (old == SCR_HOME || old == SCR_DISC || old == SCR_LIB || old == SCR_IPTVTAB) && (s == SCR_HOME || s == SCR_DISC || s == SCR_LIB || s == SCR_IPTVTAB);
->>>>>>> TV
     if (old != s && app_splash_done && !tab) sx_begin(0); } /* page to page, the same logo, poster or words move across (never between the tabs) */
   if (screens[old] && screens[old]->leave && old != s) screens[old]->leave();
   SCR = s;
@@ -1005,16 +996,12 @@ void app_go(Scr s, const void *params, int noStack) {
   bg_set_mode(s == SCR_DETAIL);
   if (s == SCR_LOGIN || s == SCR_SEARCH || s == SCR_SET) bg_clear(); /* a title's cover never stays behind them */
   if (getenv("SB_NAVLOG")) fprintf(stderr, "[nav] %d -> %d xf %d shared %d splash %d at %.3f\n", old, s, xf, shared, app_splash_done, NOW);
-<<<<<<< PHONE
 #ifdef SB_PHONE
   int swiped = phoneSwipeBack; if (phoneSwipeBack) { phoneSwipeBack = 0; xf = 0; xoutT.on = 0; xmvT.on = 0; xin.on = 0; } /* swiped away: the page under it is already in place */
   if (xf) { xinLib = 0; timer_start(&xin, 0.3f); xmv = navf; timer_start(&xmvT, 0.3f); }
 #else
-  if (xf) { xinLib = s == SCR_LIB; timer_start(&xin, s == SCR_LIB ? 0.45f : 0.38f); xmv = navf; if (xmv.kind) timer_start(&xmvT, xmv.kind == NAV_SLIDE ? 0.45f : 0.4f); else xmvT.on = 0; }
-#endif
-=======
   if (xf) { xinLib = s == SCR_LIB || s == SCR_IPTVTAB; timer_start(&xin, s == SCR_LIB || s == SCR_IPTVTAB ? 0.45f : 0.38f); xmv = navf; if (xmv.kind) timer_start(&xmvT, xmv.kind == NAV_SLIDE ? 0.45f : 0.4f); else xmvT.on = 0; }
->>>>>>> TV
+#endif
   navf.kind = NAV_NONE;
 #ifdef SB_PHONE
   app_entered_by_swipe = swiped;

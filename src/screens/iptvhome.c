@@ -17,7 +17,13 @@ static struct { CatalogDef *d; int n, foc; float scroll; } H;
 static const char *cid_of(const CatalogDef *d) { const char *s = strrchr(d->path, '/'); return s ? s + 1 : ""; }
 static void enter(const void *p) { (void)p; free(H.d); H.d = malloc(sizeof(CatalogDef) * 1100); H.n = 0; H.foc = 0; H.scroll = 0;
   if (!H.d) return; H.n = sb_iptv_defs("movie", H.d, 550); H.n += sb_iptv_defs("series", H.d + H.n, 550); }
-static void leave(void) { extern void board_home_relayout(void); board_home_relayout(); free(H.d); H.d = NULL; H.n = 0; }
+static void leave(void) {
+#ifdef SB_PHONE
+  extern void board_invalidate(void); board_invalidate(); app_refresh_boards();
+#else
+  extern void board_home_relayout(void); board_home_relayout();
+#endif
+  free(H.d); H.d = NULL; H.n = 0; }
 static int key(int k) {
   if (k == K_BACK) return 0;
   if (k == K_DOWN && H.foc < H.n - 1) H.foc++; else if (k == K_UP && H.foc > 0) H.foc--;

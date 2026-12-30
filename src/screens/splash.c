@@ -44,30 +44,10 @@ void splash_tick(float dt) {
 }
 void splash_draw(void) {
   if (!on) return;
-<<<<<<< PHONE
-  float lv = gone ? ease_apply(EASE_CSS_EASE, timer_x(&out)) : 0, a = 1 - lv; gfx_opacity_push(a);
-  float t = (float)(app_now() - t0), cx = SB_W / 2, cy = SB_H / 2 - 40, R = 118;
-  gfx_rect(0, 0, SB_W, SB_H, PAGE);
-  if (signedAt > 0) { login_backdrop_draw(); login_loading_draw(signedAt, 1); gfx_opacity_pop(); return; } /* right after signing in: the same loading carries on, no mark */
-  { float g = ease_apply(EASE_IN_OUT, t / 1.1f), sp = 1 + 0.9f * (1 - ease_apply(EASE_OUT, t / 1.6f)); /* the glows: from the middle out round their corners as the screen comes, then drifting round them */
-    orbs_step(&orbs, app_dt() * 2.2f, 0, sp, 2.2f); orbs_draw_col(&orbs, g, 0xb08cff, 0x7a4cf0); } /* (always the mark's purple, whatever the accent; their drift twice as quick here, the screen is short) */
-  float k = ease_apply(EASE_OUT, (t - 0.05f) / 0.7f), kp = ease_apply(EASE_OUT, (t - 0.3f) / 0.5f), kt = ease_apply(EASE_OUT, (t - 0.45f) / 0.7f);
-  float s = 0.96f + 0.04f * k;
-#ifdef SB_PHONE
-  { float m = ease_apply(EASE_IN_OUT, (t - 0.05f) / 0.55f); k = 1; kp = 1; s = 1; cy = SB_H / 2 - 40 * m; } /* a phone: Android's start card already showed the mark in the middle; it is there from the first frame and rises into place */
-#endif
-  if (gone) { s = outS + (1.05f - outS) * lv; } else outS = s;
-  gfx_scale_push(s, s, cx, cy);
-  gfx_opacity_push(k); gfx_rrect_v(cx - R, cy - R, 2 * R, 2 * R, R, RGB(0x6a, 0x45, 0xe0), RGB(0x2f, 0x1a, 0x9e)); gfx_rrect_v(cx - R, cy - R, 2 * R, 2 * R, R, WHITE_A(26), WHITE_A(0)); /* (its light from the top, inside the circle) */ gfx_opacity_pop();
-  { float S = 2 * R * 512 / 264.0f; gfx_opacity_push(kp); icon_draw("o_play", cx - S * 256 / 512 + 6 * (1 - kp), cy - S * 226 / 512, S, WHITE_A(255)); gfx_opacity_pop(); }
-  gfx_scale_pop();
-  gfx_opacity_push(kt); text_draw("ORIGIN", cx + 10, cy + R + 56 + 8 * (1 - kt), 40, 700, WHITE_A(240), 20 - 6 * kt, 0, ALIGN_CENTER); gfx_opacity_pop();
-=======
   if (!seen) { seen = 1; if (signedAt <= 0) t0 = app_now(); } /* time counts from the first frame, not from before loading */
   float lv = gone ? ease_apply(EASE_CSS_EASE, timer_x(&out)) : 0;
   gfx_opacity_push(1 - lv);
   gfx_rect(0, 0, SB_W, SB_H, signedAt > 0 ? PAGE : RGB(0, 0, 0));
   if (signedAt > 0) { login_backdrop_draw(); login_loading_draw(signedAt, 1); gfx_opacity_pop(); return; }
->>>>>>> TV
   gfx_opacity_pop();
 }

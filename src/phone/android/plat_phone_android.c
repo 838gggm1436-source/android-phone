@@ -157,6 +157,7 @@ void video_load(const char *url) { fprintf(stderr, "[video] load %.160s\n", url)
 void video_load_timed(const char *base, double durSec) { video_load(base); (void)durSec; }
 void video_set_live(int on) { JNIEnv *e = env(); jmethodID m = vm("vSetLive", "(Z)V"); if (m) (*e)->CallStaticVoidMethod(e, cls(e), m, (jboolean)(on != 0)); } /* a live broadcast: a stall reopens it at the live edge */
 void video_live_rejoin(void) { vcall("vLiveRejoin"); } /* a live broadcast after a pause: where it is now */
+void atv_call_int(const char *name, int v) { JNIEnv *e = env(); jmethodID m = sm(e, name, "(I)V"); if (m) { (*e)->CallStaticVoidMethod(e, cls(e), m, (jint)v); if ((*e)->ExceptionCheck(e)) (*e)->ExceptionClear(e); } }
 void plat_pointer_visible(int on) { (void)on; } /* (a TV's pointer: none on a phone) */
 void video_unload(void) { vcall("vUnload"); memset(&V, 0, sizeof V); vHasMedia = 0; }
 void video_play(void) { vcall("vPlay"); }
