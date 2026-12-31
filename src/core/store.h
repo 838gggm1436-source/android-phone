@@ -33,6 +33,7 @@ void           cache_write(const char *key, const unsigned char *data, size_t le
 void           cache_basename(const char *key, char *out, size_t cap);   /* the file a key is kept in (its name only) */
 void           cache_protect_set(const char (*names)[40], int n);     /* these files are never pruned (the pictures on screen) */
 const char    *store_data_dir(void);
+const char    *store_dir(void);
 
 /* profiles (core/profiles.c): a person's keys go to that person's tree while an extra profile is in use */
 int         store_is_person_key(const char *k);   /* a person's key (preferences, library, their own lists, aspect_*) */
