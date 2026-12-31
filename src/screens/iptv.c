@@ -169,7 +169,7 @@ static int key(int k) {
   if (k == K_DOWN) { int r = nextvis(S.foc, 1); if (r == S.foc) nudge_start(&S.nudge, k); S.foc = r; return 1; }
   if (k == K_UP) { int r = nextvis(S.foc, -1); if (r == S.foc) nudge_start(&S.nudge, k); S.foc = r; return 1; }
   if (k == K_LEFT || k == K_RIGHT) { if (S.foc == R_PICK || S.foc == R_SHIFT || S.foc == R_ORIG || S.foc == R_VOL || S.foc == R_ADULT || S.foc == R_ON || S.foc == R_KB) adjust(S.foc, k == K_RIGHT ? 1 : -1); else nudge_start(&S.nudge, k); return 1; }
-  if (k == K_OK) { if (is_text(S.foc)) { S.editing = S.foc; if (plat_text_input()) SDL_StartTextInput(); else osk_open(&S.osk); } else if (S.foc == R_PICK || S.foc == R_SHIFT || S.foc == R_ORIG || S.foc == R_VOL) adjust(S.foc, 1); else act(S.foc); return 1; }
+  if (k == K_OK) { if ((S.foc == R_ORIG && num("commOrig", 15) >= 100) || (S.foc == R_VOL && num("commVol", 100) >= 100)) adjust(S.foc, -20); else if (is_text(S.foc)) { S.editing = S.foc; if (plat_text_input()) SDL_StartTextInput(); else osk_open(&S.osk); } else if (S.foc == R_PICK || S.foc == R_SHIFT || S.foc == R_ORIG || S.foc == R_VOL) adjust(S.foc, 1); else act(S.foc); return 1; }
   return 1;
 }
 static void text(const char *s) {
@@ -242,7 +242,7 @@ static void value(int r, char *o, size_t cap) {
 static void draw(void) {
   int rtl = app_rtl(); if (ui_new()) { gfx_rect(0, 0, SB_W, SB_H, RGBA(5, 5, 7, 255)); gfx_alpha_tex(gfx_radial_tex(), -SB_W * 0.25f, -SB_H * 0.6f, SB_W * 1.5f, SB_H * 1.3f, WHITE_A(20)); }
   else { gfx_rect(0, 0, SB_W, SB_H, PAGE | 0xff000000u); login_glows_draw(); }
-  float W = 1280, X = SB_W / 2 - W / 2, y0 = 150 - S.scroll; if (S.editing >= 0) y0 -= 0;
+  float W = SB_W < 1320 ? SB_W - 32 : 1280, X = SB_W / 2 - W / 2, y0 = 150 - S.scroll; if (S.editing >= 0) y0 -= 0;
   gfx_clip_push(0, 120, SB_W, SB_H - 120 - (S.osk.a.v > 0.001f ? 0 : 0));
   float y = y0; int shown = 0;
   for (int r = 0; r < R_N; r++) {
@@ -253,15 +253,19 @@ static void draw(void) {
     if (y > 100 && y < SB_H) { hit_add(X, y, W, RH - 8, focus_row, click_row, r, 0); }
     if (ui_new()) { ui_glass_body(X + nx, y + ny, W, RH - 8, 18, 110, 1); if (foc || edit) ui_glass_pill(X + nx, y + ny, W, RH - 8, 18, 1); }
     else { gfx_rrect(X + nx, y + ny, W, RH - 8, 18, WHITE_A(foc || edit ? 44 : 18)); if (foc || edit) gfx_ring(X + nx, y + ny, W, RH - 8, 18, 2.5f, ACC | 0xff000000u); }
-    float lw = actionRow ? W - 60 : 470; text_draw(label(r), rtl ? X + W - 28 + nx : X + 28 + nx, y + 13 + ny, 28, actionRow ? 700 : 500, WHITE_A(255), 0, lw, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
-    if (!actionRow || v[0]) { float vx = rtl ? X + 28 + nx : X + 28 + 470 + 20 + nx, vw = W - 56 - 470 - 20; if (actionRow) { vx = rtl ? X + 28 + nx : X + W - 28 - 300 + nx; vw = 300; }
-      text_draw(v[0] ? v : (is_text(r) ? T("Tap OK to type") : ""), vx, y + 13 + ny, 28, 400, WHITE_A(v[0] ? 235 : 110), 0, vw, rtl ? ALIGN_LEFT : (actionRow ? ALIGN_RIGHT : ALIGN_LEFT)); }
-    if (edit && ((int)(app_now() * 2) & 1)) { float cw = text_width(v, 28, 400, 0); float cx = (rtl ? X + 28 : X + 28 + 470 + 20) + cw + 2; gfx_rect(cx, y + 15, 3, text_line_height(28) - 4, WHITE_A(255)); }
+    int narrow = SB_W < 1000; float pad = narrow ? 20 : 28; int fs = narrow ? 24 : 28;
+    float lw = narrow ? W - 40 : actionRow ? W - 60 : 470;
+    text_draw(label(r), rtl ? X + W - pad + nx : X + pad + nx, y + (narrow ? 10 : 13) + ny, fs, actionRow ? 700 : 500, WHITE_A(255), 0, lw, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
+    float vx = rtl ? X + 28 : X + 518, vw = W - 546, vy = y + 13; int va = ALIGN_LEFT;
+    if (actionRow) { vx = rtl ? X + 28 : X + W - 328; vw = 300; va = rtl ? ALIGN_LEFT : ALIGN_RIGHT; }
+    if (narrow) { vx = rtl ? X + W - 20 : X + 20; vw = W - 40; vy = y + 52; va = rtl ? ALIGN_RIGHT : ALIGN_LEFT; }
+    if (!actionRow || v[0]) text_draw(v[0] ? v : (is_text(r) ? (rtl ? "اضغط للكتابة" : "Tap to type") : ""), vx + nx, vy + ny, fs, 400, WHITE_A(v[0] ? 235 : 110), 0, vw, va);
+    if (edit && ((int)(app_now() * 2) & 1)) { float cw = text_width(v, fs, 400, 0); float cx = narrow ? (rtl ? X + W - 24 - cw : X + 22 + cw) : vx + cw + 2; gfx_rect(cx, vy + 2, 3, text_line_height(24), WHITE_A(255)); }
     y += RH; shown++;
   }
   y += 14; if (S.err[0]) text_draw(S.err, rtl ? X + W : X, y, 26, 400, RGB(0xff, 0x9a, 0x9a), 0, W, rtl ? ALIGN_RIGHT : ALIGN_LEFT), y += 40;
   if (S.note[0]) text_draw(S.note, rtl ? X + W : X, y, 26, 400, WHITE_A(190), 0, W, rtl ? ALIGN_RIGHT : ALIGN_LEFT), y += 40;
-  text_draw(T("In a live channel with a commentary on, Left and Right move the time shift"), rtl ? X + W : X, y, 24, 400, WHITE_A(130), 0, W, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
+  if (SB_W >= 1000) text_draw(T("In a live channel with a commentary on, Left and Right move the time shift"), rtl ? X + W : X, y, 24, 400, WHITE_A(130), 0, W, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
   gfx_clip_pop();
   if (S.editing >= 0 && S.osk.a.v > 0.001f) { float kw = 10 * 76 + 9 * 8; gfx_rect(0, SB_H - osk_height() - 60, SB_W, osk_height() + 60, PAGE | 0xf2000000u); osk_draw(&S.osk, SB_W / 2 - kw / 2, SB_H - osk_height() - 30, kw); }
 }
