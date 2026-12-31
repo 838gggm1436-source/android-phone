@@ -21,7 +21,7 @@
 #include <string.h>
 
 enum { R_SERVER, R_USER, R_PASS, R_PHONE, R_KB, R_ADULT, R_HOME, R_CONNECT, R_SWITCH, R_FORGET, R_ADD, R_NLIVE, R_NMOVIE, R_NSERIES, R_UPDATE, R_LIST, R_LOAD, R_FILE, R_LPHONE, R_LI0, R_LI1, R_LI2, R_LI3, R_LI4, R_LI5, R_LI6, R_LI7, R_FIND, R_PICK, R_SHIFT, R_ORIG, R_VOL, R_ON, R_N };
-#define RH 68.0f
+#define RH (SB_W < 1000 ? 104.0f : 68.0f)
 #define IS_LI(r) ((r) >= R_LI0 && (r) < R_LI0 + IPTV_MAX_LISTS)   /* the rows of the commentary lists kept: OK takes one away */
 static struct {
   int foc, editing, fromLogin, hideAdult, sel, connBusy, listBusy, pickBusy;
