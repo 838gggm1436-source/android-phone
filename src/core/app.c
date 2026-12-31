@@ -1299,8 +1299,10 @@ static void launch_link_tick(void) {
 }
 void app_tick(float dt) {
   launch_link_tick();
+#ifndef SB_PHONE
   { static int gone; if (sb_session_gone_take()) gone = 1; /* the account's session ended elsewhere: the sign-in, with a word (never over a film: once it closes) */
     if (gone && !player_open() && SCR != SCR_LOGIN) { gone = 0; app_overlay_close(); toast(T("Your Stremio sign-in ended on another device. Sign in again"), 4500, NULL); app_go(SCR_LOGIN, NULL, 1); } }
+#endif
   DT = dt; NOW = SDL_GetTicks() / 1000.0; FRAME++; away_tick();
   ptr_idle();
   ptr_frame();
