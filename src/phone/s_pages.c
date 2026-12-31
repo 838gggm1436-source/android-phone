@@ -593,4 +593,5 @@ static void so_key_back(void) { sOpen = 0; Q.editing = 0; phone_keyboard(0); twe
 void phone_backspace(void) {
   if (sOpen) { if (Q.q[0]) { ted_backspace(q_ed()); Q.typedAt = app_now(); Q.asked = 0; Q.sugAsked = 0; } return; }
   if (SCR == SCR_LOGIN) ted_backspace(g_ed());
+  if (SCR == SCR_IPTV) iptvScreen.text("\b");
 }

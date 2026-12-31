@@ -562,8 +562,7 @@ static float rows_page(float y) {
   return arTop + arN * AR_UH + 30; }
 
 static float main_list(float y) {
-      const cJSON *u = store_node("user"); int in = sb_signed_in(); (void)u;
-      if (profiles_on()) { const Profile *p = profiles_get(profiles_active()); char nm[64] = ""; if (p) profiles_short(p->name, nm, sizeof nm); grp(y, 1); face_row(y, p, T("Profiles"), nm, page_act, P_PROF); y = grp_end(); } /* (who is watching, first) */
+            if (profiles_on()) { const Profile *p = profiles_get(profiles_active()); char nm[64] = ""; if (p) profiles_short(p->name, nm, sizeof nm); grp(y, 1); face_row(y, p, T("Profiles"), nm, page_act, P_PROF); y = grp_end(); } /* (who is watching, first) */
       y += head(y, T("Watch")); grp(y, 2);
       nav_row(y, "st_play", TINT_GREEN, T("Playback"), T("Best stream, next episode, seek step"), P_PLAY); y += RH;
       nav_row(y, "ph_down", TINT_BLUE, T("Downloads"), NULL, P_DL); y = grp_end();
@@ -574,9 +573,7 @@ static float main_list(float y) {
       y += head(y, T("Screens")); grp(y, 2);
       nav_row(y, "st_look", TINT_PURPLE, T("Appearance"), T("Accent colour"), P_LOOK); y += RH;
       { const char *cur = store_get("uiLang", "auto"); nav_row(y, "st_lang", TINT_TEAL, T("Language"), !strcmp(cur, "auto") ? T("Auto") : i18n_lang_name(cur), P_LANG); } y = grp_end();
-      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Account and system")); grp(y, 3);
-      { char n[16]; snprintf(n, sizeof n, "%d", sb_addon_on_count()); nav_row(y, "st_addon", TINT_PINK, T("Addons"), T1("{n} on", "n", n), P_ADDONS); y += RH; }
-      { int ts = scrobble_state(); nav_row(y, "trakt", RGB(0x64, 0x38, 0xd0), "Trakt", ts == TRAKT_LINKED ? (scrobble_user()[0] ? scrobble_user() : T("Connected")) : NULL, P_TRAKT); y += RH; }
+      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Account and system")); grp(y, 1);
       { const char *av = update_avail(); nav_row(y, "st_about", av ? TINT_GREEN : TINT_GREY, T("About"), av ? T1("Version {v} is available", "v", av) : T("Version, updates, logs and support"), P_ABOUT); if (av) gfx_circle(gx + gw - 26 - 32 - 22, y + RH / 2, 8, RGB(0x34, 0xc7, 0x59)); } /* (a newer version out: its green dot, beside the row that installs it) */
       y = grp_end();
       { y += head(y, T("Support the project")); grp(y, 2 + sup + gh); /* under About, on the first page, with its own heading */
@@ -584,11 +581,6 @@ static float main_list(float y) {
         act_row(y, "st_link", RGB(0x18, 0x77, 0xf2), "Facebook", NULL, url_act, 3); y += RH;
         if (sup) { act_row(y, "ph_heart", TINT_PINK, T("Support on Ko-fi"), NULL, url_act, 0); y += RH; }
         if (gh) { act_row(y, "ph_star", TINT_GOLD, T("Star on GitHub"), NULL, url_act, 1); y += RH; } y = grp_end(); }
-      /* the account at the foot: the address, and on its right the way out (or in) */
-      { grp(y, 1); const char *em = in ? sb_user_email() : T("Not signed in"); float x = gx + 26; icon_draw("st_user", x, y + RH / 2 - 22, 44, WHITE_A(215));
-        text_draw(em, x + 70, y + RH / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 700, TXT, 0, gw - 26 - 80 - 110, ALIGN_START);
-        float bx = gx + gw - 26 - 34, by = y + RH / 2, pk = press_k(bx - 40, by - 40, 80, 80); gfx_circle(bx, by, 34, in ? col_alpha(RGB(0xe5, 0x48, 0x48) | 0xff000000u, 0.2f + 0.2f * pk) : col_alpha(ACC, 0.35f + 0.2f * pk));
-        icon_draw(in ? "st_out" : "ph_chev", bx - 20, by - 20, 40, in ? RGB(0xf0, 0x7a, 0x7a) : WHITE_A(240)); hit_act(bx - 44, by - 44, 88, 88, logout_act, 0, 0); y = grp_end(); }
   return y; }
 /* the first page as a picture under a sub-page being swiped away (nothing in it takes the finger) */
 static int page_parent(int p) { return p == P_SUBS || p == P_AUDIO ? P_PLAY : (p == P_ROWS || p == P_THEME) ? P_LOOK : P_MAIN; } /* Subtitles and Audio live inside Playback */
@@ -721,7 +713,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       sw_row(y, T("Liquid Glass"), NULL, "themeLiquid", 1);
       if (liq) { y += RH; ch_row(y, T("Liquid Glass strength"), NULL, "themeLiquidK", THLK, N(THLK), "1"); }
       y = grp_end(); break; }
-    case P_LANG: title = T("Language"); { int keyRow = !tmdb_builtin();
+    case P_LANG: title = T("Language"); { int keyRow = 0; /* (no keys section) */
       { const char *cur = store_get("uiLang", "auto"); int n = i18n_lang_count(); if (n > 39) n = 39; /* every language at once, the one in use ticked: a tap picks it */
         grp(y, n + 1); for (int i = 0; i <= n; i++) { const char *code = i ? i18n_lang_code(i - 1) : "auto"; int on = !strcmp(cur, code); rres = 90; row_base(y, NULL, 0, i ? i18n_lang_name(code) : T("Auto"), NULL, RH);
           if (on) icon_draw("ph_check", gx + gw - 26 - 40, y + RH / 2 - 20, 40, ACC2); hit_act(gx, y, gw, RH, lang_row, i, 0); y += RH; } y = grp_end(); }
