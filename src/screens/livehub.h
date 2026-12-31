@@ -17,6 +17,4 @@ void hub_playing(const char *id);
 int  hub_player_mode(void);                           /* opened over the picture (drawn by the player), not from Home */
 int  hub_back(void);                                  /* Back: on the channels, up to the catalogs (1); else 0 (it closes) */
 void hub_ok_up(void);   
-int  hub_typing(void);
-void hub_text(const char *utf8);/* over the picture: OK let go (a tap watches; held, the channel's streams opened) */                     /* the channel the player now plays (the preview follows it) */
 #endif
