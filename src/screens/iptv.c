@@ -19,6 +19,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef SB_PHONE
+#include "phone/phone.h"
+extern void (*phKeyboardGone)(void);   /* phone/phone.c: told when the keyboard is put away */
+#endif
+
+/* the keyboard: on a phone through the phone's own call, which also hears it being put away */
+static void type_stop(void) {
+#ifdef SB_PHONE
+  phone_keyboard(0);
+#else
+  SDL_StopTextInput();
+#endif
+}
 
 enum { R_SERVER, R_USER, R_PASS, R_PHONE, R_KB, R_ADULT, R_HOME, R_CONNECT, R_SWITCH, R_FORGET, R_ADD, R_NLIVE, R_NMOVIE, R_NSERIES, R_UPDATE, R_LIST, R_LOAD, R_FILE, R_LPHONE, R_LI0, R_LI1, R_LI2, R_LI3, R_LI4, R_LI5, R_LI6, R_LI7, R_FIND, R_PICK, R_SHIFT, R_ORIG, R_VOL, R_ON, R_N };
 #define RH (SB_W < 1000 ? 104.0f : 68.0f)
@@ -28,7 +41,13 @@ static struct {
   char server[200], user[100], pass[100], list[300], find[64], err[200], note[200];
   int cnt[6]; double cntAt;   /* what the account holds (live, films, series offered; then the panel's own totals), -1 not read yet */
   float scroll; Osk osk; Nudge nudge;
+#ifdef SB_PHONE
+  Scroll sv;   /* the finger's scroll */
+#endif
 } S;
+#ifdef SB_PHONE
+static void kb_gone(void) { S.editing = -1; }
+#endif
 
 /* the platform answers on Android TV (iptv_atv.c); elsewhere there is nothing to count */
 __attribute__((weak)) int iptv_plat_counts(int out[6]) { (void)out; return 0; }
@@ -79,7 +98,11 @@ static char *buf_of(int r, size_t *cap) {
   switch (r) { case R_SERVER: *cap = sizeof S.server; return S.server; case R_USER: *cap = sizeof S.user; return S.user; case R_PASS: *cap = sizeof S.pass; return S.pass;
     case R_LIST: *cap = sizeof S.list; return S.list; case R_FIND: *cap = sizeof S.find; return S.find; default: *cap = 0; return NULL; } }
 static int is_text(int r) { return r == R_SERVER || r == R_USER || r == R_PASS || r == R_LIST || r == R_FIND; }
-static int visible(int r) { if (r == R_KB) return 0; if (r == R_ADD) return iptv_configured(); if (r == R_SWITCH) return acct_n() >= 2 || (acct_n() >= 1 && !iptv_configured()); if (r == R_HOME) return iptv_configured(); if (r == R_PICK || r == R_SHIFT) return 0; if (r == R_NMOVIE || r == R_NSERIES) return iptv_configured(); if (r == R_FORGET || r == R_NLIVE || r == R_UPDATE) return iptv_configured(); if (IS_LI(r)) return r - R_LI0 < iptv_lists_n(); if (r == R_FIND || r == R_PICK) return iptv_list_n() > 0 || store_get("commUrl", "")[0]; return 1; }
+static int visible(int r) {
+#ifdef SB_PHONE
+  if (r == R_PHONE || r == R_LPHONE) return 0;   /* (this is the phone) */
+#endif
+  if (r == R_KB) return 0; if (r == R_ADD) return iptv_configured(); if (r == R_SWITCH) return acct_n() >= 2 || (acct_n() >= 1 && !iptv_configured()); if (r == R_HOME) return iptv_configured(); if (r == R_PICK || r == R_SHIFT) return 0; if (r == R_NMOVIE || r == R_NSERIES) return iptv_configured(); if (r == R_FORGET || r == R_NLIVE || r == R_UPDATE) return iptv_configured(); if (IS_LI(r)) return r - R_LI0 < iptv_lists_n(); if (r == R_FIND || r == R_PICK) return iptv_list_n() > 0 || store_get("commUrl", "")[0]; return 1; }
 static int num(const char *k, int def) { const char *v = store_get(k, ""); return v[0] ? atoi(v) : def; }
 static void put_num(const char *k, int v) { char b[16]; snprintf(b, sizeof b, "%d", v); store_set(k, b); }
 
@@ -96,7 +119,7 @@ static void enter(const void *p) {
   store_set("kbSystem", "true"); memset(&S, 0, sizeof S); S.fromLogin = p == IPTV_FROM_LOGIN; S.editing = -1; for (int i = 0; i < 6; i++) S.cnt[i] = -1; load_drafts(); S.foc = R_SERVER;
   if (iptv_lists_n() && !iptv_list_n()) { iptv_lists_reload(); S.listBusy = 1; }   /* (the kept lists come back by themselves) */
 }
-static void leave(void) { SDL_StopTextInput(); S.editing = -1; store_flush(); }
+static void leave(void) { type_stop(); S.editing = -1; store_flush(); }
 
 static void connect_now(void) {
   if (S.connBusy) return;
@@ -155,21 +178,30 @@ static void adjust(int r, int d) {   /* Left / Right on a value row */
   else if (r == R_ADULT || r == R_ON || r == R_KB) act(r);
 }
 static void done_editing(void) {
-  int r = S.editing; S.editing = -1; SDL_StopTextInput(); osk_close(&S.osk);
+  int r = S.editing; S.editing = -1; type_stop(); osk_close(&S.osk);
   if (r == R_FIND && S.find[0] && iptv_list_n() > 0) { int i = iptv_list_find(S.find, -1, 1); if (i >= 0) choose(i); else toast(T("Nothing with that name in the list"), 2000, NULL); }
 }
 static int nextvis(int from, int d) { int r = from; for (int k = 0; k < R_N; k++) { r += d; if (r < 0 || r >= R_N) return from; if (visible(r)) return r; } return from; }
 static int key(int k) {
   if (S.editing >= 0 && S.osk.open) { size_t cap; char *f = buf_of(S.editing, &cap); int r = osk_key(&S.osk, k, f, cap);
-    if (r == 2) done_editing(); else if (!r && k == K_UP) { S.editing = -1; osk_close(&S.osk); SDL_StopTextInput(); } return 1; }
+    if (r == 2) done_editing(); else if (!r && k == K_UP) { S.editing = -1; osk_close(&S.osk); type_stop(); } return 1; }
   if (S.editing >= 0) { size_t cap; char *f = buf_of(S.editing, &cap);
-    if (k == K_BACK) { size_t n = strlen(f); if (n) { n--; while (n && (f[n] & 0xc0) == 0x80) n--; f[n] = 0; } else { S.editing = -1; SDL_StopTextInput(); } return 1; }
-    if (k == K_OK || k == K_DOWN) { done_editing(); return 1; } if (k == K_UP) { S.editing = -1; SDL_StopTextInput(); return 1; } return 1; }
+#ifdef SB_PHONE
+    if (k == K_BACK) { done_editing(); return 1; }
+#endif
+    if (k == K_BACK) { size_t n = strlen(f); if (n) { n--; while (n && (f[n] & 0xc0) == 0x80) n--; f[n] = 0; } else { S.editing = -1; type_stop(); } return 1; }
+    if (k == K_OK || k == K_DOWN) { done_editing(); return 1; } if (k == K_UP) { S.editing = -1; type_stop(); return 1; } return 1; }
   if (k == K_BACK) return 0;   /* back to where it was opened from */
   if (k == K_DOWN) { int r = nextvis(S.foc, 1); if (r == S.foc) nudge_start(&S.nudge, k); S.foc = r; return 1; }
   if (k == K_UP) { int r = nextvis(S.foc, -1); if (r == S.foc) nudge_start(&S.nudge, k); S.foc = r; return 1; }
   if (k == K_LEFT || k == K_RIGHT) { if (S.foc == R_PICK || S.foc == R_SHIFT || S.foc == R_ORIG || S.foc == R_VOL || S.foc == R_ADULT || S.foc == R_ON || S.foc == R_KB) adjust(S.foc, k == K_RIGHT ? 1 : -1); else nudge_start(&S.nudge, k); return 1; }
-  if (k == K_OK) { if ((S.foc == R_ORIG && num("commOrig", 15) >= 100) || (S.foc == R_VOL && num("commVol", 100) >= 100)) adjust(S.foc, -20); else if (is_text(S.foc)) { S.editing = S.foc; if (plat_text_input()) SDL_StartTextInput(); else osk_open(&S.osk); } else if (S.foc == R_PICK || S.foc == R_SHIFT || S.foc == R_ORIG || S.foc == R_VOL) adjust(S.foc, 1); else act(S.foc); return 1; }
+  if (k == K_OK) { if ((S.foc == R_ORIG && num("commOrig", 15) >= 100) || (S.foc == R_VOL && num("commVol", 100) >= 100)) adjust(S.foc, -20); else if (is_text(S.foc)) { S.editing = S.foc; 
+#ifdef SB_PHONE
+      phKeyboardGone = kb_gone; phone_keyboard(1);
+#else
+      if (plat_text_input()) SDL_StartTextInput(); else osk_open(&S.osk);
+#endif
+       } else if (S.foc == R_PICK || S.foc == R_SHIFT || S.foc == R_ORIG || S.foc == R_VOL) adjust(S.foc, 1); else act(S.foc); return 1; }
   return 1;
 }
 static void text(const char *s) {
@@ -200,6 +232,11 @@ static void tick(float dt) {
     if (st == 2) { S.listBusy = 0; for (int i = 0; i < iptv_list_n(); i++) if (!strcmp(iptv_list_url(i), store_get("commUrl", ""))) S.sel = i;
       char m[96]; snprintf(m, sizeof m, "%d %s", iptv_list_n(), T("streams in the list")); toast(m, 2000, NULL); }
     else if (st < 0) { S.listBusy = 0; snprintf(S.err, sizeof S.err, "%s", T(why)); } else if (st == 0) S.listBusy = 0; }
+#ifdef SB_PHONE
+  { float end, top = row_top(S.foc, &end), maxS = end - (SB_H - 190) + BAR_H + 80 + KB_H; S.sv.max = maxS < 0 ? 0 : maxS;
+    if (S.editing >= 0 && KB_H > 1 && !S.sv.drag && 150 + top - S.sv.pos + RH > SB_H - KB_H - 20) S.sv.pos += (top - RH - S.sv.pos) * (dt > 0.05f ? 0.5f : dt * 10);   /* (the field typed in stays above the keyboard) */
+    scroll_tick(&S.sv); S.scroll = S.sv.pos; return; }
+#endif
   /* the focused row kept in view (its real place, the scroll never past either end) */
   float end, top = row_top(S.foc, &end), viewH = SB_H - 150 - 40, want = S.scroll;
   if (top < S.scroll + RH) want = top - RH * 1.5f;
@@ -209,7 +246,12 @@ static void tick(float dt) {
   S.scroll += (want - S.scroll) * (dt > 0.05f ? 0.5f : dt * 10);
 }
 static void focus_row(int r, int b) { (void)b; if (S.editing >= 0) return; S.foc = r; }
-static void click_row(int r, int b) { (void)b; if (S.editing >= 0) return; S.foc = r; key(K_OK); }
+static void click_row(int r, int b) { (void)b;
+#ifdef SB_PHONE
+  if (S.editing == r) { phone_keyboard(1); return; }   /* (the same field: its keyboard back) */
+  if (S.editing >= 0) done_editing();
+#endif
+  if (S.editing >= 0) return; S.foc = r; key(K_OK); }
 
 static const char *label(int r) {
   switch (r) { case R_SERVER: return T("Server"); case R_USER: return T("User name"); case R_PASS: return T("Password"); case R_SWITCH: return T("Switch server"); case R_ADD: return T("Add server"); case R_PHONE: return T("Type on your phone"); case R_KB: return T("Keyboard"); case R_ADULT: return T("Hide adult categories"); case R_CONNECT: return T("Connect");
@@ -245,6 +287,9 @@ static void draw(void) {
   float W = SB_W < 1320 ? SB_W - 32 : 1280, X = SB_W / 2 - W / 2, y0 = 150 - S.scroll; if (S.editing >= 0) y0 -= 0;
   gfx_clip_push(0, 120, SB_W, SB_H - 120 - (S.osk.a.v > 0.001f ? 0 : 0));
   float y = y0; int shown = 0;
+#ifdef SB_PHONE
+  ph_drag(0, 120, SB_W, SB_H - 120, &S.sv, 1);
+#endif
   for (int r = 0; r < R_N; r++) {
     if (!visible(r)) continue;
     if (r == R_SERVER || r == R_LIST) { const char *h = r == R_SERVER ? T("IPTV account (Xtream)") : T("Commentary over a channel"); y += shown ? 22 : 0; text_draw(h, rtl ? X + W : X, y, 30, 700, WHITE_A(200), 0, W, rtl ? ALIGN_RIGHT : ALIGN_LEFT); y += 46; }
@@ -259,7 +304,7 @@ static void draw(void) {
     float vx = rtl ? X + 28 : X + 518, vw = W - 546, vy = y + 13; int va = ALIGN_LEFT;
     if (actionRow) { vx = rtl ? X + 28 : X + W - 328; vw = 300; va = rtl ? ALIGN_LEFT : ALIGN_RIGHT; }
     if (narrow) { vx = rtl ? X + W - 20 : X + 20; vw = W - 40; vy = y + 52; va = rtl ? ALIGN_RIGHT : ALIGN_LEFT; }
-    if (!actionRow || v[0]) text_draw(v[0] ? v : (is_text(r) ? (rtl ? "اضغط للكتابة" : "Tap to type") : ""), vx + nx, vy + ny, fs, 400, WHITE_A(v[0] ? 235 : 110), 0, vw, va);
+    if (!actionRow || v[0]) text_draw(v[0] ? v : (is_text(r) ? (i18n_rtl() ? "اضغط للكتابة" : "Tap to type") : ""), vx + nx, vy + ny, fs, 400, WHITE_A(v[0] ? 235 : 110), 0, vw, va);
     if (edit && ((int)(app_now() * 2) & 1)) { float cw = text_width(v, fs, 400, 0); float cx = narrow ? (rtl ? X + W - 24 - cw : X + 22 + cw) : vx + cw + 2; gfx_rect(cx, vy + 2, 3, text_line_height(24), WHITE_A(255)); }
     y += RH; shown++;
   }
