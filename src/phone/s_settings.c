@@ -566,8 +566,7 @@ static float main_list(float y) {
       y += head(y, T("Watch")); grp(y, 2);
       nav_row(y, "st_play", TINT_GREEN, T("Playback"), T("Best stream, next episode, seek step"), P_PLAY); y += RH;
       nav_row(y, "ph_down", TINT_BLUE, T("Downloads"), NULL, P_DL); y = grp_end();
-      y += head(y, "IPTV"); grp(y, 3);
-      act_row(y, "wn_live", TINT_ORANGE, T("IPTV"), NULL, scr_act, SCR_IPTVTAB); y += RH;
+      y += head(y, "IPTV"); grp(y, 2);
       act_row(y, "st_audio", TINT_TEAL, T("IPTV & Commentary"), NULL, scr_act, SCR_IPTV); y += RH;
       act_row(y, "lib_sort", TINT_BLUE, T("Local files"), NULL, scr_act, SCR_FILES); y = grp_end();
       y += head(y, T("Screens")); grp(y, 2);
