@@ -444,7 +444,8 @@ static void panel_draw(void) {
   circle(px + pw - 72, py + 70, 42, "ph_x", 0, a_back, 0);
   float top = py + 136;
   if (kind == 10) {
-    float x = px + 26, w = pw - 52, y = top;
+    float lt = top, lh = py + ph - 24 - lt; gfx_clip_push(px, lt, pw, lh); scroll_tick(&panV); hcY0 = lt; hcY1 = lt + lh;
+    float x = px + 26, w = pw - 52, y = lt - panV.pos;
     int on = iptv_comment_on(), st = iptv_comment_state(), muted = iptv_comment_muted();
     int ms = 0; char why[64] = ""; int sst = iptv_sync_state(&ms, why, sizeof why);
     char nm[160] = ""; int sel = iptv_comment_selected(); if (sel >= 0) snprintf(nm, sizeof nm, "%s", iptv_list_name(sel));
@@ -470,6 +471,7 @@ static void panel_draw(void) {
         text_draw(buf, x + 20, y + 18, 22, 500, WHITE_A(160), 0, w - 40, ALIGN_START); y += 54; } }
     y += 8;
     y += row_item(x, y, w, T("IPTV & Commentary"), T("Manage lists & streams"), NULL, 0, 0, a_comm_open, 0, 0);
+    panV.max = y + panV.pos - (lt + lh) + 20; hcY0 = -1e9f; hcY1 = 1e9f; gfx_clip_pop();
     gfx_opacity_pop(); gfx_clip_pop(); gfx_opacity_pop(); gfx_scale_pop(); gfx_offset_pop(); return; }
   /* Audio & subtitles: two segments; subtitles have their own tabs (the file's, the addons') */
   if (kind == 3 || kind == 4) { float sx = px + 28, sw = (pw - 56) / 2; static Tween segX; tween_to(&segX, tk == 4 ? 1 : 0, 0.3f, EASE_WEB); tween_tick(&segX, phDt);
