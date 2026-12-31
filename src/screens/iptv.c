@@ -21,6 +21,7 @@
 #include <string.h>
 #ifdef SB_PHONE
 #include "phone/phone.h"
+extern float ph_px_per_unit(void);
 extern void (*phKeyboardGone)(void);   /* phone/phone.c: told when the keyboard is put away */
 #endif
 
@@ -281,6 +282,15 @@ static void value(int r, char *o, size_t cap) {
     case R_FILE: if (S.pickBusy) snprintf(o, cap, "%s", T("Choosing…")); break;
     default: break; }
 }
+#ifdef SB_PHONE
+/* Android types through its own text field: the keyboard only comes up once that field is shown (each frame while typing) */
+static void native_field(float x, float y, float w, float h, int px) {
+  size_t cap; char *f = buf_of(S.editing, &cap); if (!f || !pplat_field_native()) return;
+  float sx = x, sy = y, ex = x + w, ey = y + h; gfx_to_screen(&sx, &sy); gfx_to_screen(&ex, &ey); float k = ph_px_per_unit();
+  pplat_field_show(f, sx * k, sy * k, (ex - sx) * k, (ey - sy) * k, px * (ey - sy) / h * k, 0, WHITE_A(255), f, S.editing == R_PASS ? 2 : 3, (int)cap - 1);
+  char nb[1024]; if (pplat_field_take(nb, sizeof nb)) snprintf(f, cap, "%s", nb);
+}
+#endif
 static void draw(void) {
   int rtl = app_rtl(); if (ui_new()) { gfx_rect(0, 0, SB_W, SB_H, RGBA(5, 5, 7, 255)); gfx_alpha_tex(gfx_radial_tex(), -SB_W * 0.25f, -SB_H * 0.6f, SB_W * 1.5f, SB_H * 1.3f, WHITE_A(20)); }
   else { gfx_rect(0, 0, SB_W, SB_H, PAGE | 0xff000000u); login_glows_draw(); }
@@ -304,8 +314,12 @@ static void draw(void) {
     float vx = rtl ? X + 28 : X + 518, vw = W - 546, vy = y + 13; int va = ALIGN_LEFT;
     if (actionRow) { vx = rtl ? X + 28 : X + W - 328; vw = 300; va = rtl ? ALIGN_LEFT : ALIGN_RIGHT; }
     if (narrow) { vx = rtl ? X + W - 20 : X + 20; vw = W - 40; vy = y + 52; va = rtl ? ALIGN_RIGHT : ALIGN_LEFT; }
-    if (!actionRow || v[0]) text_draw(v[0] ? v : (is_text(r) ? (i18n_rtl() ? "اضغط للكتابة" : "Tap to type") : ""), vx + nx, vy + ny, fs, 400, WHITE_A(v[0] ? 235 : 110), 0, vw, va);
-    if (edit && ((int)(app_now() * 2) & 1)) { float cw = text_width(v, fs, 400, 0); float cx = narrow ? (rtl ? X + W - 24 - cw : X + 22 + cw) : vx + cw + 2; gfx_rect(cx, vy + 2, 3, text_line_height(24), WHITE_A(255)); }
+    int sysField = 0;
+#ifdef SB_PHONE
+    if (edit && pplat_field_native()) { sysField = 1; native_field(X + 20, y + (narrow ? 46 : 8), W - 40, narrow ? 46 : 50, fs); }
+#endif
+    if (!sysField && (!actionRow || v[0])) text_draw(v[0] ? v : (is_text(r) ? (i18n_rtl() ? "اضغط للكتابة" : "Tap to type") : ""), vx + nx, vy + ny, fs, 400, WHITE_A(v[0] ? 235 : 110), 0, vw, va);
+    if (!sysField && edit && ((int)(app_now() * 2) & 1)) { float cw = text_width(v, fs, 400, 0); float cx = narrow ? (rtl ? X + W - 24 - cw : X + 22 + cw) : vx + cw + 2; gfx_rect(cx, vy + 2, 3, text_line_height(24), WHITE_A(255)); }
     y += RH; shown++;
   }
   y += 14; if (S.err[0]) text_draw(S.err, rtl ? X + W : X, y, 26, 400, RGB(0xff, 0x9a, 0x9a), 0, W, rtl ? ALIGN_RIGHT : ALIGN_LEFT), y += 40;
