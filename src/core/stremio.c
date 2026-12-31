@@ -15,6 +15,7 @@
 #include "core/i18n.h"
 #include "core/addons.h"
 #include "core/iptv.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
