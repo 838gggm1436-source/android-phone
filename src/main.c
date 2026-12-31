@@ -366,7 +366,7 @@ int main(int argc, char **argv) {
   app_register(SCR_IPTV, &iptvScreen); app_register(SCR_IPTVTAB, &iptvTabScreen);
   iptv_boot(); /* (the IPTV account's addon and the commentary settings) */
   if (iptv_configured() || sb_signed_in() || getenv("SB_SKIP_LOGIN")) { app_go(iptv_configured() && !sb_signed_in() ? SCR_IPTVTAB : SCR_HOME, NULL, 1); splash_start(1, 0); }
-  else { app_splash_done = 1; app_go(SCR_LOGIN, NULL, 1); }
+  else { app_splash_done = 1; app_go(SCR_IPTV, IPTV_FROM_LOGIN, 1); } /* (no Stremio sign-in: the IPTV account first) */
 #else
   app_register(SCR_FILES, &filesScreen); app_register(SCR_IPTVHOME, &iptvHomeScreen);
   app_register(SCR_LOGIN, &loginScreen); app_register(SCR_HOME, &homeScreen); app_register(SCR_DISC, &discScreen); app_register(SCR_LIB, &libScreen);
