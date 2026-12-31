@@ -32,6 +32,10 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #include "core/profiles.h"
 #include "core/homeslots.h"
 #include "core/live.h"
+#include "core/iptv.h"
+#include "core/theme.h"
+#include "screens/iptv.h"
+#include <time.h>
 #include "ui/face.h"
 #include "screens/whos.h"
 
@@ -55,9 +59,18 @@ static const Opt SPOILO[] = { { "off", "Off" }, { "blur", "Blur pictures" }, { "
 static const Opt ASSO[] = { { "styled", "Styled" }, { "plain", "Plain" } };
 static const Opt VOL[] __attribute__((unused)) = { { "10", "10%" }, { "20", "20%" }, { "30", "30%" }, { "40", "40%" }, { "50", "50%" }, { "60", "60%" }, { "70", "70%" }, { "80", "80%" }, { "90", "90%" }, { "100", "100%" } };
 static const Opt ACCENTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
+static const Opt UISTYLE[] = { { "new", "Dark" }, { "classic", "Light" } };
+static const Opt TVLAY[] = { { "grid", "Default" }, { "list", "Classic" } };
+static const Opt THBG[] = { { "oled", "OLED black" }, { "charcoal", "Charcoal" }, { "navy", "Navy" }, { "plum", "Deep plum" }, { "warm", "Warm dusk" } };
+static const Opt THBR[] = { { "80", "80%" }, { "90", "90%" }, { "100", "100%" }, { "110", "110%" }, { "120", "120%" } };
+static const Opt THSAT[] = { { "70", "70%" }, { "85", "85%" }, { "100", "100%" }, { "115", "115%" }, { "130", "130%" } };
+static const Opt THGL[] = { { "70", "70%" }, { "85", "85%" }, { "100", "100%" }, { "115", "115%" }, { "130", "130%" } };
+static const Opt THLK[] = { { "0", "Subtle" }, { "1", "Balanced" }, { "2", "Strong" } };
 #define N(a) ((int)(sizeof(a) / sizeof(a)[0]))
+#define TG_URL "https://t.me/F1tvplayer"
+#define FB_URL "https://www.facebook.com/share/1NR848xzUJ/?mibextid=wwXIfr"
 
-enum { P_MAIN = 0, P_PLAY, P_SUBS, P_AUDIO, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_N };
+enum { P_MAIN = 0, P_PLAY, P_SUBS, P_AUDIO, P_LOOK, P_THEME, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_N };
 typedef struct { int page; Scroll v[P_N]; int pickKey; const Opt *pickOpts; int pickN; char code[8]; double codeAt; int syncing; } St;
 static St S;
 static float rowY;
@@ -101,13 +114,13 @@ static float row_base(float y, const char *icon, uint32_t tint, const char *labe
 static void nav_row(float y, const char *icon, uint32_t tint, const char *label, const char *sub, int page) { rres = 80; row_base(y, icon, tint, label, sub, RH); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, page_act, page, 0); }
 /* a switch: the key holds "true" / "false" */
 static const char *swKeys[16]; static int nsw;
-static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def = strcmp(k, "nerdStats") != 0 && strcmp(k, "dlWifi") != 0 && strcmp(k, "seekPreviewsTorrent") != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
+static void sw_act(int i, int b) { (void)b; const char *k = swKeys[i]; int def = strcmp(k, "nerdStats") != 0 && strcmp(k, "dlWifi") != 0 && strcmp(k, "seekPreviewsTorrent") != 0; /* (the ones off unless switched on) */ store_set(k, store_bool(k, def) ? "false" : "true"); if (!strcmp(k, "accent")) accent_apply(); if (!strncmp(k, "theme", 5)) theme_reload(); if (!strcmp(k, "dlHdr")) store_set("dlQuality", "custom");
   if (!strcmp(k, "traktRows") || !strcmp(k, "traktMarks") || !strcmp(k, "traktCw")) board_invalidate(); } /* (Trakt's rows, marks and pauses come and go on Home) */
 static void sw_row(float y, const char *label, const char *sub, const char *key, int def) { rres = 124; row_base(y, NULL, 0, label, sub, RH); switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, store_bool(key, def)); if (nsw < 16) { swKeys[nsw] = key; hit_act(gx, y, gw, RH, sw_act, nsw, 0); nsw++; } }
 /* a choice among options: a sheet */
 static const char *chKeys[16]; static const Opt *chOpts[16]; static int chN[16], nch;
 static double arPickAt; /* the Arabic font being picked (its list up, or just picked): the preview's line in Arabic */
-static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); }
+static void ch_pick(int i) { if (i < 0 || i >= S.pickN) return; store_set(chKeys[S.pickKey], S.pickOpts[i].v); if (!strcmp(chKeys[S.pickKey], "p2pTcpOnly")) { extern void p2p_connections_changed(void); p2p_connections_changed(); } if (!strcmp(chKeys[S.pickKey], "defaultAudioTrack")) store_set("enableDefaultAudioTrack", strcmp(S.pickOpts[i].v, "orig") ? "true" : "false"); /* (kept for older TVs and builds) */ if (!strcmp(chKeys[S.pickKey], "subsFontAr")) arPickAt = app_now(); if (!strcmp(chKeys[S.pickKey], "dlMaxRes") || !strcmp(chKeys[S.pickKey], "dlRate")) store_set("dlQuality", "custom"); /* (a choice of its own: the profile is theirs) */ if (!strcmp(chKeys[S.pickKey], "accent")) accent_apply(); if (!strncmp(chKeys[S.pickKey], "theme", 5) || !strcmp(chKeys[S.pickKey], "uiStyle")) theme_reload(); }
 #define AR_SAMPLE "\xd9\x85\xd8\xb1\xd8\xad\xd8\xa8\xd8\xa7" /* (the Arabic fonts' sample, the same word everywhere: مرحبا) */
 static int font_wt(const char *key, const char *v, int w) { if (!strcmp(key, "subsFont")) return text_sub_weight(w, atoi(v), 0); if (!strcmp(key, "subsFontAr")) return text_sub_weight(w, 0, atoi(v)); return w; } /* a font's own name drawn in it */
 void choices_weights(const int *wt, int n); int choices_up(void);
@@ -195,7 +208,20 @@ static void addon_open(int i, int b) { (void)b; adSel = i; ph_sheet_open(&adShee
 static void check_act(int a, int b) { (void)a; (void)b; update_check(1); }
 static void install_act(int a, int b) { (void)a; (void)b; update_install(); } /* downloaded, its SHA-256 checked, handed to the system's installer */
 static void news_act(int a, int b) { (void)a; (void)b; void ph_whatsnew_show(void); ph_whatsnew_show(); }
-static void url_act(int a, int b) { (void)b; const char *u = a == 2 ? "https://discord.gg/SJEtyV3kW6" : a ? welcome_github_url() : welcome_support_url(); if (u && *u && !pplat_open_url(u)) toast(u, 3000, NULL); }
+static void url_act(int a, int b) { (void)b; const char *u = a == 3 ? FB_URL : a == 2 ? TG_URL : a ? welcome_github_url() : welcome_support_url(); if (u && *u && !pplat_open_url(u)) toast(u, 3000, NULL); }
+static void scr_act(int s, int b) { (void)b; app_go((Scr)s, NULL, 0); }
+static void lic_line(char *out, size_t n, const char *label, long long sec) {
+  long long now = (long long)time(NULL);
+  if (sec <= 0) snprintf(out, n, "%s: -", label);
+  else if (sec < now) snprintf(out, n, "%s: expired", label);
+  else snprintf(out, n, "%s: %lld days %lld hours left", label, (sec - now) / 86400, ((sec - now) % 86400) / 3600);
+}
+static void lic_read(char *a, char *b, size_t n) {
+  char p[1200]; snprintf(p, sizeof p, "%s/license.txt", store_dir());
+  long long e1 = 0, e2 = 0; FILE *f = fopen(p, "r");
+  if (f) { char l1[64] = "", l2[64] = ""; if (fgets(l1, sizeof l1, f)) e1 = atoll(l1) / 1000; if (fgets(l2, sizeof l2, f)) e2 = atoll(l2); fclose(f); }
+  lic_line(a, n, "App subscription", e1); lic_line(b, n, "IPTV subscription", e2);
+}
 static void swatch_act(int i, int b) { (void)b; store_set("accent", i == 0 ? "logo" : i == 1 ? "adaptive" : ACCENT_KEYS[i - 2]); accent_apply(); }
 /* Share logs, as on the TV: the logs sealed (only the developer can open them) and left on the relay; the 4-letter
    code finds them. A sheet says so, shows the code (the same one for 10 minutes), and opens a new issue with it in */
@@ -536,31 +562,28 @@ static float rows_page(float y) {
   return arTop + arN * AR_UH + 30; }
 
 static float main_list(float y) {
-      const cJSON *u = store_node("user"); int in = sb_signed_in(); (void)u;
-      if (profiles_on()) { const Profile *p = profiles_get(profiles_active()); char nm[64] = ""; if (p) profiles_short(p->name, nm, sizeof nm); grp(y, 1); face_row(y, p, T("Profiles"), nm, page_act, P_PROF); y = grp_end(); } /* (who is watching, first) */
+            if (profiles_on()) { const Profile *p = profiles_get(profiles_active()); char nm[64] = ""; if (p) profiles_short(p->name, nm, sizeof nm); grp(y, 1); face_row(y, p, T("Profiles"), nm, page_act, P_PROF); y = grp_end(); } /* (who is watching, first) */
       y += head(y, T("Watch")); grp(y, 2);
       nav_row(y, "st_play", TINT_GREEN, T("Playback"), T("Best stream, next episode, seek step"), P_PLAY); y += RH;
       nav_row(y, "ph_down", TINT_BLUE, T("Downloads"), NULL, P_DL); y = grp_end();
+      y += head(y, "IPTV"); grp(y, 3);
+      act_row(y, "wn_live", TINT_ORANGE, T("IPTV"), NULL, scr_act, SCR_IPTVTAB); y += RH;
+      act_row(y, "st_audio", TINT_TEAL, T("IPTV & Commentary"), NULL, scr_act, SCR_IPTV); y += RH;
+      act_row(y, "lib_sort", TINT_BLUE, T("Local files"), NULL, scr_act, SCR_FILES); y = grp_end();
       y += head(y, T("Screens")); grp(y, 2);
       nav_row(y, "st_look", TINT_PURPLE, T("Appearance"), T("Accent colour"), P_LOOK); y += RH;
       { const char *cur = store_get("uiLang", "auto"); nav_row(y, "st_lang", TINT_TEAL, T("Language"), !strcmp(cur, "auto") ? T("Auto") : i18n_lang_name(cur), P_LANG); } y = grp_end();
-      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Account and system")); grp(y, 3);
-      { char n[16]; snprintf(n, sizeof n, "%d", sb_addon_on_count()); nav_row(y, "st_addon", TINT_PINK, T("Addons"), T1("{n} on", "n", n), P_ADDONS); y += RH; }
-      { int ts = scrobble_state(); nav_row(y, "trakt", RGB(0x64, 0x38, 0xd0), "Trakt", ts == TRAKT_LINKED ? (scrobble_user()[0] ? scrobble_user() : T("Connected")) : NULL, P_TRAKT); y += RH; }
+      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Account and system")); grp(y, 1);
       { const char *av = update_avail(); nav_row(y, "st_about", av ? TINT_GREEN : TINT_GREY, T("About"), av ? T1("Version {v} is available", "v", av) : T("Version, updates, logs and support"), P_ABOUT); if (av) gfx_circle(gx + gw - 26 - 32 - 22, y + RH / 2, 8, RGB(0x34, 0xc7, 0x59)); } /* (a newer version out: its green dot, beside the row that installs it) */
       y = grp_end();
-      { y += head(y, T("Support the project")); grp(y, 1 + sup + gh); /* under About, on the first page, with its own heading */
-        act_row(y, "discord", RGB(0x58, 0x65, 0xf2), T("Join our Discord"), NULL, url_act, 2); y += RH;
+      { y += head(y, T("Support the project")); grp(y, 2 + sup + gh); /* under About, on the first page, with its own heading */
+        act_row(y, "st_link", TINT_BLUE, "Telegram", NULL, url_act, 2); y += RH;
+        act_row(y, "st_link", RGB(0x18, 0x77, 0xf2), "Facebook", NULL, url_act, 3); y += RH;
         if (sup) { act_row(y, "ph_heart", TINT_PINK, T("Support on Ko-fi"), NULL, url_act, 0); y += RH; }
         if (gh) { act_row(y, "ph_star", TINT_GOLD, T("Star on GitHub"), NULL, url_act, 1); y += RH; } y = grp_end(); }
-      /* the account at the foot: the address, and on its right the way out (or in) */
-      { grp(y, 1); const char *em = in ? sb_user_email() : T("Not signed in"); float x = gx + 26; icon_draw("st_user", x, y + RH / 2 - 22, 44, WHITE_A(215));
-        text_draw(em, x + 70, y + RH / 2 - text_line_height(F_BODY) / 2.0f, F_BODY, 700, TXT, 0, gw - 26 - 80 - 110, ALIGN_START);
-        float bx = gx + gw - 26 - 34, by = y + RH / 2, pk = press_k(bx - 40, by - 40, 80, 80); gfx_circle(bx, by, 34, in ? col_alpha(RGB(0xe5, 0x48, 0x48) | 0xff000000u, 0.2f + 0.2f * pk) : col_alpha(ACC, 0.35f + 0.2f * pk));
-        icon_draw(in ? "st_out" : "ph_chev", bx - 20, by - 20, 40, in ? RGB(0xf0, 0x7a, 0x7a) : WHITE_A(240)); hit_act(bx - 44, by - 44, 88, 88, logout_act, 0, 0); y = grp_end(); }
   return y; }
 /* the first page as a picture under a sub-page being swiped away (nothing in it takes the finger) */
-static int page_parent(int p) { return p == P_SUBS || p == P_AUDIO ? P_PLAY : p == P_ROWS ? P_LOOK : P_MAIN; } /* Subtitles and Audio live inside Playback */
+static int page_parent(int p) { return p == P_SUBS || p == P_AUDIO ? P_PLAY : (p == P_ROWS || p == P_THEME) ? P_LOOK : P_MAIN; } /* Subtitles and Audio live inside Playback */
 static void s_list(void) { float y = INS_T + 150 - S.v[P_MAIN].pos; nsw = nch = 0; phone_col_push(1100); main_list(y); phone_col_pop(); s_head(T("Settings"), S.v[P_MAIN].pos); } /* (in its column, as when shown: no jump as it lands) */
 /* a page's own rows (the list, Playback, Subtitles...): drawn where it is, or under the one swiped back from */
 /* Trakt: connected once with its device code (the code shown big, Trakt's page opened with it copied), then a switch
@@ -646,7 +669,9 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_AUDIO: title = T("Audio"); break; /* (gone: its one row is in Playback) */
     case P_PROF: title = T("Profiles"); y = prof_page(y); break;
     case P_ROWS: title = T("Arrange rows"); y = rows_page(y); break;
-    case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end(); grp(y, 2);
+    case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 2); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y += RH; nav_row(y, NULL, 0, T("Glass"), NULL, P_THEME); y = grp_end(); grp(y, 4);
+      ch_row(y, T("Theme"), NULL, "uiStyle", UISTYLE, N(UISTYLE), "new"); y += RH;
+      ch_row(y, T("Live TV layout"), NULL, "tvLayout", TVLAY, N(TVLAY), "grid"); y += RH;
       ch_row(y, T("Accent colour"), NULL, "accent", ACCENTS, N(ACCENTS), "logo"); y += RH;
       ch_row(y, T("Spoilers"), NULL, "spoilers", SPOILO, N(SPOILO), "off"); y = grp_end();
       { /* the colours: the two that follow the title (its logo, its artwork), then the twenty-eight (graphite last), in a centred grid of fives; held, a bubble of glass lifts over the colour under the finger and follows it across, picking as it goes */
@@ -680,7 +705,15 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
         text_draw(!strcmp(cur, "logo") ? T("From the logo") : !strcmp(cur, "adaptive") ? T("From the artwork") : T("One colour everywhere"), SB_W / 2, y + h - 40, F_TINY, 700, TXT3, 0, 0, ALIGN_CENTER);
         y += h + 30; }
       break;
-    case P_LANG: title = T("Language"); { int keyRow = !tmdb_builtin();
+    case P_THEME: title = T("Glass"); { int liq = store_bool("themeLiquid", 1); grp(y, liq ? 6 : 5);
+      ch_row(y, T("Background"), NULL, "themeBg", THBG, N(THBG), "oled"); y += RH;
+      ch_row(y, T("Surface brightness"), NULL, "themeBright", THBR, N(THBR), "100"); y += RH;
+      ch_row(y, T("Colour vividness"), NULL, "themeSat", THSAT, N(THSAT), "100"); y += RH;
+      ch_row(y, T("Glass solidity"), NULL, "themeGlass", THGL, N(THGL), "100"); y += RH;
+      sw_row(y, T("Liquid Glass"), NULL, "themeLiquid", 1);
+      if (liq) { y += RH; ch_row(y, T("Liquid Glass strength"), NULL, "themeLiquidK", THLK, N(THLK), "1"); }
+      y = grp_end(); break; }
+    case P_LANG: title = T("Language"); { int keyRow = 0; /* (no keys section) */
       { const char *cur = store_get("uiLang", "auto"); int n = i18n_lang_count(); if (n > 39) n = 39; /* every language at once, the one in use ticked: a tap picks it */
         grp(y, n + 1); for (int i = 0; i <= n; i++) { const char *code = i ? i18n_lang_code(i - 1) : "auto"; int on = !strcmp(cur, code); rres = 90; row_base(y, NULL, 0, i ? i18n_lang_name(code) : T("Auto"), NULL, RH);
           if (on) icon_draw("ph_check", gx + gw - 26 - 40, y + RH / 2 - 20, 40, ACC2); hit_act(gx, y, gw, RH, lang_row, i, 0); y += RH; } y = grp_end(); }
@@ -696,9 +729,13 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       else text_draw_wrapped(T("No addons. Sign in, or add them from the Stremio site on this phone."), PAD, y + 20, SB_W - 2 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
       break; }
     case P_ABOUT: { title = T("About"); const char *av = update_avail(); int st = update_state();
-      /* the app: its mark and version */
+      /* the app: its mark, version, and subscription status */
       { float cx = SB_W / 2; gfx_rrect_v(cx - 56, y, 112, 112, 56, RGB(0x6a, 0x45, 0xe0), RGB(0x2f, 0x1a, 0x9e)); icon_draw("o_play", cx - 40, y + 14, 84, WHITE_A(255));
-        text_draw("Stremio Origin", cx, y + 132, F_H2, 800, TXT, -0.3f, 0, ALIGN_CENTER); text_draw(T1("Version {v}", "v", update_current()), cx, y + 180, F_SMALL, 600, TXT3, 0, 0, ALIGN_CENTER); y += 240; }
+        text_draw("F1 | Mustafa Hassan", cx, y + 132, F_H2, 800, TXT, -0.3f, 0, ALIGN_CENTER); text_draw(T1("Version {v}", "v", update_current()), cx, y + 180, F_SMALL, 600, TXT3, 0, 0, ALIGN_CENTER);
+        char la[96], lb[96]; lic_read(la, lb, sizeof la);
+        text_draw(la, cx, y + 220, F_SMALL - 1, 600, TXT2, 0, SB_W - 2 * PAD, ALIGN_CENTER);
+        text_draw(lb, cx, y + 256, F_SMALL - 1, 600, TXT2, 0, SB_W - 2 * PAD, ALIGN_CENTER);
+        y += 308; }
       int cr = crashrep_available(), nr = 2 + (av ? 1 : 0) + (update_note_count() || 1 ? 1 : 0) + cr; grp(y, nr);
       if (av) { act_row(y, "st_update", TINT_GREEN, st == UPD_INSTALLING ? T1("Installing version {v}…", "v", av) : T1("Install version {v}", "v", av), update_msg()[0] ? update_msg() : T("Downloads, checks and installs it; the app opens again by itself"), install_act, 0); y += RH; }
       act_row(y, "st_update", TINT_BLUE, T("Check for updates"), st == UPD_CHECKING ? T("Checking for updates…") : st == UPD_ERROR ? T("Could not check for updates") : av ? T1("Version {v} is available", "v", av) : st == UPD_NONE ? T("You have the latest version") : "", check_act, 0); y += RH;
