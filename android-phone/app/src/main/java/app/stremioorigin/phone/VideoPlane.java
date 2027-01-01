@@ -161,7 +161,7 @@ public final class VideoPlane {
                 if (st.displayedPictures != dispN) { dispN = st.displayedPictures; dispPos = t; dispAt = System.nanoTime(); if (System.nanoTime() - fixAt > 8000000000L) freezeFixes = 0; }
                 else if (t - dispPos > 1500) { long now = System.nanoTime(); dispPos = t;
                   if (vouts == 0) { freezeFixes = 0; fixAt = now; recover("no video output"); } /* (nothing to show it on: a nudge would not help) */
-                  else if (!local && vw >= 3000) { dispAt = System.nanoTime(); } /* (a live 4K stream: a seek or a reopen only stops the picture again) */
+                  else if (!local && vw >= 3000) { dispAt = System.nanoTime(); if (!forceHw && !swDecode) { forceHw = true; fixAt = now; ev("4K picture frozen: opened again on the hardware decoder"); reopen(t); } } /* (a live 4K stream: a seek or a reopen only stops the picture again) */
                   else if (freezeFixes == 0) { freezeFixes = 1; fixAt = now; android.util.Log.i("StremioOrigin", "[video] picture frozen at " + t + " ms, the clock going on: set going again"); mp.setTime(t, false); }
                   else { freezeFixes = 0; fixAt = now; recover("picture still frozen"); } } } } }
           else dispN = -1; } catch (Throwable e) { }
@@ -188,6 +188,7 @@ public final class VideoPlane {
     /* old video codecs (MPEG-4 part 2 as in XviD/DivX, H.263, WMV/VC-1, MPEG-2): phones' hardware decoders show them
        broken into blocks, so they are decoded in software */
     private static boolean swDecode;
+    private static boolean forceHw;   /* a live 4K picture froze: the hardware decoder is insisted on, once per channel */
     private static boolean legacyVideo() { try { org.videolan.libvlc.interfaces.IMedia m = player.getMedia(); if (m == null) return false; try { for (int i = 0; i < m.getTrackCount(); i++) { org.videolan.libvlc.interfaces.IMedia.Track t = m.getTrack(i);
         if (t != null && t.type == org.videolan.libvlc.interfaces.IMedia.Track.Type.Video && t.codec != null) { String c = (t.codec + " " + (t.originalCodec != null ? t.originalCodec : "")).toLowerCase(java.util.Locale.ROOT); /* libVLC names them ("Xvid MPEG-4 Video", "MPEG-1/2 Video") */
           if (c.contains("mpeg-4 video") || c.contains("xvid") || c.contains("divx") || c.contains("h263") || c.contains("h.263") || c.contains("wmv") || c.contains("windows media video") || c.contains("vc-1") || c.contains("mpeg-1/2 video") || c.contains("mpeg-2 video")) return true; } } } finally { m.release(); } } catch (Throwable e) { } return false; }
@@ -195,7 +196,7 @@ public final class VideoPlane {
     static volatile boolean liveSrc; /* a live broadcast: opened again, it joins it where it is now */
     private static void reopen(long atMs) { if (player == null || lastUrl == null) return; int spu = spuWanted; open(lastUrl, liveSrc ? 0 : atMs); if (spu != -2) { spuWanted = spu; } }
     private static void open(String url, long startMs) {
-        Media m = new Media(vlc, Uri.parse(url)); m.setHWDecoderEnabled(!swDecode, false); if (url.startsWith("file:")) m.addOption(":file-caching=150");
+        Media m = new Media(vlc, Uri.parse(url)); m.setHWDecoderEnabled(!swDecode, forceHw && !swDecode); if (url.startsWith("file:")) m.addOption(":file-caching=150");
         m.addOption(":http-user-agent=StremioOrigin/0.1 (Android; phone)"); m.addOption(":sub-language=none"); m.addOption(":sub-track=-1");
         m.addOption(":http-reconnect"); if (!url.startsWith("file:")) m.addOption(":network-caching=3000"); if (startMs > 0) m.addOption(":start-time=" + (startMs / 1000.0));
         fresh(); if (player == null) { m.release(); return; } player.setMedia(m); m.release(); player.play();
@@ -212,7 +213,7 @@ public final class VideoPlane {
         userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> { lastUrl = url; retries = 0; stalls = 0;
             ensure(); if (player == null) return; fresh(); if (player == null) return; /* (the stream before let go off the main thread) */
             Media m = new Media(vlc, Uri.parse(url));
-            swDecode = false; placeView(); m.setHWDecoderEnabled(true, false);
+            swDecode = false; forceHw = false; placeView(); m.setHWDecoderEnabled(true, false);
             m.addOption(":http-user-agent=StremioOrigin/0.1 (Android; phone)");
             m.addOption(":sub-language=none"); m.addOption(":sub-track=-1"); /* no subtitles of its own choosing: the player shows the ones you picked */
             if (url.startsWith("file:")) { m.addOption(":file-caching=150"); } else { m.addOption(":network-caching=3000"); } /* a file on the phone: a small read-ahead, seeks resolve at once */

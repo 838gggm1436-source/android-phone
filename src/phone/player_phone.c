@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #include "phone/phone.h"
 #include "core/p2p.h"
 #include "core/keys.h"
@@ -448,6 +449,9 @@ static void panel_draw(void) {
   circle(px + pw - 72, py + 70, 42, "ph_x", 0, a_back, 0);
   float top = py + 136;
   if (kind == 10) {
+    /* the commentary list is taken here too, and asked for again when its load failed */
+    if (!iptv_list_n() && iptv_lists_n()) { static time_t last; int ls = iptv_list_state(NULL, 0);
+      if ((ls == 0 || ls == -1) && time(NULL) - last >= 5) { last = time(NULL); iptv_lists_reload(); } }
     float lt = top, lh = py + ph - 24 - lt; gfx_clip_push(px, lt, pw, lh); scroll_tick(&panV); hcY0 = lt; hcY1 = lt + lh;
     float x = px + 26, w = pw - 52, y = lt - panV.pos;
     int on = iptv_comment_on(), st = iptv_comment_state(), muted = iptv_comment_muted();

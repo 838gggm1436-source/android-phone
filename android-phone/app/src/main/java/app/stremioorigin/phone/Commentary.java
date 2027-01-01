@@ -42,7 +42,19 @@ final class Commentary {
     /* the address may carry headers after a '|' (User-Agent=..&Referer=..): M3u.java puts the list's own there */
     private static final String UA_A = "IPTVSmartersPro", UA_B = "VLC/3.0.20 LibVLC/3.0.20";   /* (many panels refuse an unknown agent) */
     private static String cleanUrl = "", hdrUa = ""; private static java.util.Map<String, String> hdrs = new java.util.HashMap<>();
-    private static int attempt, gen;
+    private static int attempt, gen, fails;   /* attempt: picks the agent; fails: in a row, cleared once it plays */
+    private static final long STUCK_MS = 12_000;
+    private static final Runnable stuck = () -> { if (wanted && ap != null && (state == 1 || state == 2) && ap.getPlaybackState() != Player.STATE_READY) fail("TIMEOUT"); };
+    private static void armStuck() { ui.removeCallbacks(stuck); ui.postDelayed(stuck, STUCK_MS); }
+    /* an error, an end of the live stream or a load that never finishes: try again, then say it failed */
+    private static void fail(String why) {
+        ui.removeCallbacks(stuck);
+        MainActivity.log("[commentary] error " + why + " (try " + (fails + 1) + ")");
+        if (wanted && !url.isEmpty() && fails < 3) {
+            fails++; attempt++; state = 1; final int g = ++gen;
+            ui.postDelayed(() -> { if (g == gen && wanted && state == 1 && ap != null) startPlay(); }, 1500); return; }
+        error = why; state = 3; if (ap != null) ap.stop(); VideoPlane.applyVolume();
+    }
     private static volatile int bufMs; private static volatile long readyAt; private static boolean polling;
     private static volatile boolean lastFull;   /* the last load was a film-style full-screen one (a preview or trailer is not) */
     private static volatile boolean liveOpen; private static boolean wanted;   /* a live channel is open and the commentary should be playing with it */
@@ -135,16 +147,15 @@ final class Commentary {
         commVolume();
         if (!polling) { polling = true; ui.post(poll); }
         ap.addListener(new Player.Listener() {
-            @Override public void onPlaybackStateChanged(int s) { if (s == Player.STATE_READY && state != 3) { state = 2; if (readyAt == 0) readyAt = android.os.SystemClock.elapsedRealtime(); VideoPlane.applyVolume(); } }
+            @Override public void onPlaybackStateChanged(int s) { if (state == 0 || state == 3) return;
+                if (s == Player.STATE_ENDED) { fail("ENDED"); return; }
+                if (s == Player.STATE_BUFFERING) { armStuck(); return; }
+                if (s == Player.STATE_READY) { ui.removeCallbacks(stuck); fails = 0; state = 2; if (readyAt == 0) readyAt = android.os.SystemClock.elapsedRealtime(); VideoPlane.applyVolume(); } }
             @Override public void onPlayerError(PlaybackException e) {
                 String why = e.getErrorCodeName(); Throwable c = e.getCause();
                 while (c != null && !(c instanceof HttpDataSource.InvalidResponseCodeException)) c = c.getCause();
                 if (c != null) why += " HTTP " + ((HttpDataSource.InvalidResponseCodeException) c).responseCode;
-                MainActivity.log("[commentary] error " + why + " (try " + (attempt + 1) + ")");
-                if (wanted && !url.isEmpty() && attempt < 3) {   /* another agent / another go before giving up */
-                    attempt++; state = 1; final int g = gen;
-                    ui.postDelayed(() -> { if (g == gen && wanted && state == 1 && ap != null) startPlay(); }, 1500); return; }
-                error = why; state = 3; VideoPlane.applyVolume(); }
+                fail(why); }
         });
     }
     private static void parseUrl() {
@@ -165,12 +176,12 @@ final class Commentary {
         String path = cleanUrl.toLowerCase(java.util.Locale.ROOT); int q = path.indexOf('?'); if (q >= 0) path = path.substring(0, q);
         if (path.endsWith(".m3u8")) mb.setMimeType(MimeTypes.APPLICATION_M3U8);
         MediaSource src = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a, http)).createMediaSource(mb.build());
-        ap.setMediaSource(src); ap.setVolume(commPct / 100f); ap.setPlayWhenReady(true); ap.prepare(); VideoPlane.applyVolume();
+        ap.setMediaSource(src); ap.setVolume(commPct / 100f); ap.setPlayWhenReady(true); ap.prepare(); armStuck(); VideoPlane.applyVolume();
     }
     private static void begin() {
         run(() -> {
             if (url.isEmpty()) return; ensure(); if (ap == null) return;
-            ui.removeCallbacks(graceStop); muted = false; delay.wipeHistory(); gen++; attempt = 0; readyAt = 0; parseUrl(); playingUrl = url;   /* (a new run: an empty time shift, never the last stream's sound) */
+            ui.removeCallbacks(graceStop); muted = false; delay.wipeHistory(); gen++; attempt = 0; fails = 0; readyAt = 0; parseUrl(); playingUrl = url;   /* (a new run: an empty time shift, never the last stream's sound) */
             error = ""; state = 1; MainActivity.log("[commentary] start (shift " + delayMs + " ms, channel at " + origPct + " %)");
             startPlay();
         });
