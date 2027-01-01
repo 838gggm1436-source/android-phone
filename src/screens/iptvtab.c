@@ -194,7 +194,8 @@ static void search_go(void) {   /* the typing rested: no words, the catalog agai
   Z.sMode = 1; Z.gen++; Z.loading = 1; Z.failed = 0; sb_catalog_url(url, TY[Z.type], MAXTITLES, on_catalog, (void *)(uintptr_t)Z.gen); }
 #ifdef SB_PHONE
 static void kb_gone(void) { Z.kb = 0; Z.zone = Z.nv ? 2 : 0; }
-static void kb_show(int on) { if (on) phKeyboardGone = kb_gone; phone_keyboard(on); }
+extern void phone_keyboard_plain(void);
+static void kb_show(int on) { if (on) { phKeyboardGone = kb_gone; phone_keyboard_plain(); } else phone_keyboard(0); }
 #else
 static void kb_show(int on) { if (on) SDL_StartTextInput(); else SDL_StopTextInput(); }
 #endif

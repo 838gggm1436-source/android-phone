@@ -199,7 +199,7 @@ static int key(int k) {
   if (k == K_LEFT || k == K_RIGHT) { if (S.foc == R_PICK || S.foc == R_SHIFT || S.foc == R_ORIG || S.foc == R_VOL || S.foc == R_ADULT || S.foc == R_ON || S.foc == R_KB) adjust(S.foc, k == K_RIGHT ? 1 : -1); else nudge_start(&S.nudge, k); return 1; }
   if (k == K_OK) { if ((S.foc == R_ORIG && num("commOrig", 15) >= 100) || (S.foc == R_VOL && num("commVol", 100) >= 100)) adjust(S.foc, -20); else if (is_text(S.foc)) { S.editing = S.foc; 
 #ifdef SB_PHONE
-      phKeyboardGone = kb_gone; phone_keyboard(1);
+      phKeyboardGone = kb_gone; { extern void phone_keyboard_plain(void); phone_keyboard_plain(); }
 #else
       if (plat_text_input()) SDL_StartTextInput(); else osk_open(&S.osk);
 #endif
@@ -250,7 +250,7 @@ static void tick(float dt) {
 static void focus_row(int r, int b) { (void)b; if (S.editing >= 0) return; S.foc = r; }
 static void click_row(int r, int b) { (void)b;
 #ifdef SB_PHONE
-  if (S.editing == r) { phone_keyboard(1); return; }   /* (the same field: its keyboard back) */
+  if (S.editing == r) { extern void phone_keyboard_plain(void); phone_keyboard_plain(); return; }   /* (the same field: its keyboard back) */
   if (S.editing >= 0) done_editing();
 #endif
   if (S.editing >= 0) return; S.foc = r; key(K_OK); }

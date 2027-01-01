@@ -220,7 +220,7 @@ static float pg_grid(const LiveCh *f, float x0, float w, float y, float clipY, i
       if (nv < 48 && !sel) { ids[nv] = t->p[i]->id; tys[nv++] = t->p[i]->type; }
       gfx_opacity_push(e); gfx_offset_push(0, 14 * (1 - e));
       pg_tile(t->p[i], x, yy, tw, th, sel, touchId[0] && !strcmp(t->p[i]->id, touchId) ? hold : 0); /* (the hold traced on the tile held) */
-      text_draw(t->p[i]->name, x + 2, yy + th + 12, F_SMALL, sel ? 700 : 600, sel ? WHITE_A(255) : TXT2, 0, tw - 4, ALIGN_START);
+      text_draw(t->p[i]->name, app_rtl() ? x + tw - 2 : x + 2, yy + th + 12, F_SMALL, sel ? 700 : 600, sel ? WHITE_A(255) : TXT2, 0, tw - 4, ALIGN_START);
       gfx_offset_pop(); gfx_opacity_pop();
       if (hits && yy + th > clipY) hit_add(x, yy < clipY ? clipY : yy, tw, yy < clipY ? th - (clipY - yy) : th, tile_focus, NULL, i, 0); }
     if (hits && !phGhost && SCR == SCR_LIVE) live_probe_visible(ids, tys, nv);
@@ -404,18 +404,19 @@ float ph_live_panel_draw(float px, float top, float pw, float bot, Scroll *tabs,
   const char *ids[24], *tys[24]; int nv = 0; const LiveCard *lc = live_card();
   for (int i = 0; i < t->n; i++, y += RH) { if (y + RH < top || y > bot) continue; const LiveCh *c = t->p[i]; int pl = is_playing(c->id), tun = lc->tuning && lc->it && !strcmp(lc->it->id, c->id);
     float pk = press_k(px + 12, y, pw - 24, RH); if (pk > 0 || pl) gfx_rrect(px + 14, y + 4, pw - 28, RH - 8, 22, WHITE_A((int)(pl ? 22 : 0) + (int)(18 * pk)));
-    float tx = x + 4, ty = y + RH / 2 - th / 2; ch_face(c, tx, ty, tw, th, 12, 0.66f, 0.6f, 18);
+    int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; float dir = rtl ? -1 : 1;
+    float tx = rtl ? x + w - 4 - tw : x + 4, ty = y + RH / 2 - th / 2; ch_face(c, tx, ty, tw, th, 12, 0.66f, 0.6f, 18);
     state_mark(c->id, tx + 13, ty + 13, 4.5f, pl);
-    float nx = tx + tw + 22, nw = x + w - 84 - nx; text_draw(c->name, nx, y + RH / 2 - 34, 27, 700, WHITE_A(pl ? 255 : 235), 0, nw, ALIGN_START);
+    float nx = rtl ? tx - 22 : tx + tw + 22, nw = rtl ? nx - (x + 84) : x + w - 84 - nx; text_draw(c->name, nx, y + RH / 2 - 34, 27, 700, WHITE_A(pl ? 255 : 235), 0, nw, al);
     float sy = y + RH / 2 + 4; uint32_t sc2 = WHITE_A(160);
-    if (tun) { float ph = (float)fmod(app_now() / 0.9, 1) * 6.2832f; for (int q = 0; q <= 8; q++) { float an = ph - 2.356f + 1.5708f * q / 8; gfx_circle(nx + 9 + cosf(an) * 7, sy + 14 + sinf(an) * 7, 1.4f, ACC2); } text_draw(T("Tuning in…"), nx + 28, sy, F_SMALL, 600, sc2, 0, nw - 28, ALIGN_START); }
-    else if (pl) { eq_bars(nx, sy + 4, 18, ACC2); text_draw(T("Now playing"), nx + 30, sy, F_SMALL, 700, WHITE_A(220), 0, nw - 30, ALIGN_START); }
-    else if (live_reach(c->id) < 0) text_draw(T("Off air"), nx, sy, F_SMALL, 600, WHITE_A(120), 0, nw, ALIGN_START);
-    else { const char *cat = live_catalog_of(c->id); char cb[96]; text_draw(cat ? short_name(cat, cb, sizeof cb) : "", nx, sy, F_SMALL, 600, sc2, 0, nw, ALIGN_START); }
-    int fav = live_pinned(c->id); float sx = x + w - 34, scy = y + RH / 2; float fk = press_k(sx - 34, scy - 34, 68, 68); gfx_circle(sx, scy, 30, fav ? RGBA(0xf5, 0xc5, 0x18, (int)(46 + 30 * fk)) : WHITE_A((int)(14 + 20 * fk)));
+    if (tun) { float ph = (float)fmod(app_now() / 0.9, 1) * 6.2832f; for (int q = 0; q <= 8; q++) { float an = ph - 2.356f + 1.5708f * q / 8; gfx_circle(nx + dir * 9 + cosf(an) * 7, sy + 14 + sinf(an) * 7, 1.4f, ACC2); } text_draw(T("Tuning in…"), nx + dir * 28, sy, F_SMALL, 600, sc2, 0, nw - 28, al); }
+    else if (pl) { eq_bars(rtl ? nx - 18 : nx, sy + 4, 18, ACC2); text_draw(T("Now playing"), nx + dir * 30, sy, F_SMALL, 700, WHITE_A(220), 0, nw - 30, al); }
+    else if (live_reach(c->id) < 0) text_draw(T("Off air"), nx, sy, F_SMALL, 600, WHITE_A(120), 0, nw, al);
+    else { const char *cat = live_catalog_of(c->id); char cb[96]; text_draw(cat ? short_name(cat, cb, sizeof cb) : "", nx, sy, F_SMALL, 600, sc2, 0, nw, al); }
+    int fav = live_pinned(c->id); float sx = rtl ? x + 34 : x + w - 34, scy = y + RH / 2; float fk = press_k(sx - 34, scy - 34, 68, 68); gfx_circle(sx, scy, 30, fav ? RGBA(0xf5, 0xc5, 0x18, (int)(46 + 30 * fk)) : WHITE_A((int)(14 + 20 * fk)));
     icon_draw("star", sx - 16, scy - 16, 32, fav ? GOLD : WHITE_A(150));
     float hy0 = y < top ? top : y, hy1 = y + RH > bot ? bot : y + RH;
-    if (hy1 > hy0) { hit(px + 12, hy0, sx - 40 - px - 12, hy1 - hy0, pn_pick, i, 0); if (scy - 36 >= top && scy + 36 <= bot) hit(sx - 40, scy - 40, 80, 80, pn_fav, i, 0); }
+    if (hy1 > hy0) { hit(rtl ? sx + 40 : px + 12, hy0, rtl ? px + pw - 52 - sx : sx - 52 - px, hy1 - hy0, pn_pick, i, 0); if (scy - 36 >= top && scy + 36 <= bot) hit(sx - 40, scy - 40, 80, 80, pn_fav, i, 0); }
     if (nv < 24 && !pl) { ids[nv] = c->id; tys[nv++] = c->type; } }
   gfx_clip_pop();
   if (nv) live_probe_visible(ids, tys, nv);
