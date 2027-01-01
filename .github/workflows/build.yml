@@ -2,6 +2,11 @@ name: Build Android Phone APK
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the update to F1"
+        type: boolean
+        default: false
   push:
     branches: ['**']
     tags: ['v*']
@@ -113,3 +118,19 @@ jobs:
           name: f1-android-phone-apk
           path: dist/stremio-origin-phone-*-debug.apk
           if-no-files-found: error
+
+      - name: Publish the update to F1 (public)
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.F1_TOKEN }}
+          KS_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          [ -n "$KS_B64" ] || { echo "ERROR: DEBUG_KEYSTORE_B64 secret is missing"; exit 1; }
+          [ -n "$GH_TOKEN" ] || { echo "ERROR: F1_TOKEN secret is missing"; exit 1; }
+          VER=$(python3 -c "import json; print(json.load(open('pkg/appinfo.json'))['version'])")
+          mkdir -p out
+          for ABI in arm64-v8a armeabi-v7a; do
+            cp "dist/stremio-origin-phone-$VER-$ABI-debug.apk" "out/stremio-origin-phone-$VER-$ABI.apk"
+          done
+          gh release create "phone-v$VER" out/*.apk --repo ${{ github.repository_owner }}/F1 --title "Phone $VER" --notes "- Phone update $VER" --latest=false
