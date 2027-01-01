@@ -44,7 +44,7 @@ final class Commentary {
     private static String cleanUrl = "", hdrUa = ""; private static java.util.Map<String, String> hdrs = new java.util.HashMap<>();
     private static int attempt, gen, fails;   /* attempt: picks the agent; fails: in a row, cleared once it plays */
     private static final long STUCK_MS = 12_000;
-    private static final Runnable stuck = () -> { if (wanted && ap != null && (state == 1 || state == 2) && ap.getPlaybackState() != Player.STATE_READY) fail("TIMEOUT"); };
+    private static final Runnable stuck = () -> { if (Commentary.wanted && Commentary.ap != null && (Commentary.state == 1 || Commentary.state == 2) && Commentary.ap.getPlaybackState() != Player.STATE_READY) fail("TIMEOUT"); };
     private static void armStuck() { ui.removeCallbacks(stuck); ui.postDelayed(stuck, STUCK_MS); }
     /* an error, an end of the live stream or a load that never finishes: try again, then say it failed */
     private static void fail(String why) {
