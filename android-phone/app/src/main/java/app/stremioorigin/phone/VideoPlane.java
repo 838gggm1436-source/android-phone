@@ -132,6 +132,54 @@ public final class VideoPlane {
         android.util.Log.i("StremioOrigin", "[video] no picture (" + why + "): its output attached afresh, opened again at " + at + " ms (" + recoveries + ")");
         try { IVLCVout out = player.getVLCVout(); out.detachViews(); out.setVideoView(view); out.attachViews(layoutL); if (view.getWidth() > 0 && view.getHeight() > 0 && !swDecode) out.setWindowSize(view.getWidth(), view.getHeight()); } catch (Throwable e) { }
         reopen(at); }
+    /* 4K on a phone that cannot play it: the decoder is asked what it can do, and a 4K channel that still freezes or
+       drops its pictures is left for the same channel's lower copy. "Play 4K anyway" in Settings turns all of it off. */
+    private static volatile boolean force4k, arabic;
+    private static boolean left4k; private static long checkAt; private static int lost0 = -1, shown0, badRounds;
+    private static final java.util.HashMap<String, String> twins = new java.util.HashMap<>();   /* this run only: 4K address -> the copy used */
+    public static void quality(boolean force, boolean rtl) { force4k = force; arabic = rtl; }
+    /* true also when Android does not say: the freeze and dropped-picture watch is there for that */
+    private static boolean hwDecodes(String mime, int w, int h, double fps) {
+        if (Build.VERSION.SDK_INT < 21) return true;
+        try { for (android.media.MediaCodecInfo c : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                String n = c.getName().toLowerCase(java.util.Locale.ROOT);
+                if (c.isEncoder() || n.startsWith("omx.google.") || n.startsWith("c2.android.")) continue;   /* (software ones) */
+                for (String t : c.getSupportedTypes()) { if (!t.equalsIgnoreCase(mime)) continue;
+                    android.media.MediaCodecInfo.VideoCapabilities v = c.getCapabilitiesForType(t).getVideoCapabilities();
+                    if (v != null && v.areSizeAndRateSupported(w, h, fps)) return true; } }
+            return false;
+        } catch (Throwable e) { return true; }
+    }
+    private static void watch4k(MediaPlayer mp) {
+        if (force4k || left4k || lastUrl == null || !(liveSrc || liveMark) || state != 2) return;
+        long now = System.nanoTime(); if (now - checkAt < 2000000000L) return; checkAt = now;
+        try {
+            org.videolan.libvlc.interfaces.IMedia.VideoTrack t = mp.getCurrentVideoTrack(); if (t == null || t.width < 3000 || t.height <= 0) return;
+            String codec = ""; org.videolan.libvlc.interfaces.IMedia m = mp.getMedia(); if (m == null) return;
+            org.videolan.libvlc.interfaces.IMedia.Stats st;
+            try { for (int i = 0; i < m.getTrackCount(); i++) { org.videolan.libvlc.interfaces.IMedia.Track k = m.getTrack(i); if (k != null && k.type == org.videolan.libvlc.interfaces.IMedia.Track.Type.Video && k.codec != null) codec = k.codec.toLowerCase(java.util.Locale.ROOT); } st = m.getStats(); } finally { m.release(); }
+            String mime = codec.contains("hevc") || codec.contains("265") ? "video/hevc" : codec.contains("264") ? "video/avc" : codec.contains("vp9") ? "video/x-vnd.on2.vp9" : null;
+            double fps = t.frameRateNum > 0 && t.frameRateDen > 0 ? (double) t.frameRateNum / t.frameRateDen : 25;
+            if (mime != null && !hwDecodes(mime, t.width, t.height, fps)) { leave4k("the decoder says no to " + t.width + "x" + t.height + " at " + Math.round(fps)); return; }
+            if (st == null) return;
+            if (lost0 >= 0) { int lost = st.lostPictures - lost0, ok = st.displayedPictures - shown0;
+                badRounds = lost > 10 && lost * 4 > lost + ok ? badRounds + 1 : 0;   /* (a quarter of the pictures lost, three rounds in a row) */
+                if (badRounds >= 3) { leave4k("pictures being dropped"); return; } }
+            lost0 = st.lostPictures; shown0 = st.displayedPictures;
+        } catch (Throwable e) { }
+    }
+    private static void leave4k(String why) {
+        if (force4k || left4k || lastUrl == null) return; left4k = true; final String url = lastUrl; ev("4K left: " + why);
+        Thread t = new Thread(() -> { final String twin = Iptv.lowerTwin(url); ui.post(() -> {
+            if (!url.equals(lastUrl)) return;   /* (another channel by now) */
+            MainActivity a = MainActivity.self;
+            String say = !twin.isEmpty() ? (arabic ? "هاتفك لا يشغّل 4K بسلاسة: تم التحويل إلى جودة أقل" : "This phone cannot play 4K smoothly: switched to a lower quality")
+                    : (arabic ? "هاتفك لا يشغّل 4K بسلاسة: اختر نسخة FHD من القناة" : "This phone cannot play 4K smoothly: choose the FHD channel");
+            if (a != null) android.widget.Toast.makeText(a, say, android.widget.Toast.LENGTH_LONG).show();
+            if (!twin.isEmpty()) { twins.put(url, twin); lastUrl = twin; forceHw = false; vw = vh = 0; reopen(0); }
+        }); }, "4k-twin");
+        t.setDaemon(true); t.start();
+    }
     /* a stream that stops sending without an error (the picture frozen, the time still): after 10 s playing in place,
        open it again from where it was, three times per film at most */
     private static int stalls;
@@ -154,6 +202,7 @@ public final class VideoPlane {
     private static int dispN = -1, freezeFixes; private static long dispPos, fixAt, clockT = -1, clockAt; private static volatile long dispAt; /* dispAt: when a new picture was last shown */
     private static final Runnable pictureWatch = new Runnable() { public void run() {
         MediaPlayer mp = player; if (mp == null) return;
+        watch4k(mp);
         try { boolean fileNow = lastUrl != null && lastUrl.startsWith("file:"); if (state == 2 && live == 1 && (vw > 0 || hasVideo())) { /* (a film with a picture: its size known or not, a missing output is the case to catch) */ /* (playing only: 3 is paused, never "stuck") */ org.videolan.libvlc.interfaces.IMedia m = mp.getMedia(); /* (paused is not watched: its time stands still on purpose) */ if (m != null) { org.videolan.libvlc.interfaces.IMedia.Stats st = m.getStats(); m.release();
               if (st != null) { long t = mp.getTime();
                 boolean local = lastUrl != null && lastUrl.startsWith("file:"); long nowN = System.nanoTime();
@@ -161,7 +210,7 @@ public final class VideoPlane {
                 if (st.displayedPictures != dispN) { dispN = st.displayedPictures; dispPos = t; dispAt = System.nanoTime(); if (System.nanoTime() - fixAt > 8000000000L) freezeFixes = 0; }
                 else if (t - dispPos > 1500) { long now = System.nanoTime(); dispPos = t;
                   if (vouts == 0) { freezeFixes = 0; fixAt = now; recover("no video output"); } /* (nothing to show it on: a nudge would not help) */
-                  else if (!local && vw >= 3000) { dispAt = System.nanoTime(); if (!forceHw && !swDecode) { forceHw = true; fixAt = now; ev("4K picture frozen: opened again on the hardware decoder"); reopen(t); } } /* (a live 4K stream: a seek or a reopen only stops the picture again) */
+                  else if (!local && vw >= 3000) { dispAt = System.nanoTime(); if (!forceHw && !swDecode) { forceHw = true; fixAt = now; ev("4K picture frozen: opened again on the hardware decoder"); reopen(t); } else if (liveSrc || liveMark) leave4k("frozen again"); } /* (a live 4K stream: a seek or a reopen only stops the picture again) */
                   else if (freezeFixes == 0) { freezeFixes = 1; fixAt = now; android.util.Log.i("StremioOrigin", "[video] picture frozen at " + t + " ms, the clock going on: set going again"); mp.setTime(t, false); }
                   else { freezeFixes = 0; fixAt = now; recover("picture still frozen"); } } } } }
           else dispN = -1; } catch (Throwable e) { }
@@ -210,9 +259,10 @@ public final class VideoPlane {
         try { IVLCVout out = player.getVLCVout(); if (out.areViewsAttached()) out.detachViews(); out.setVideoView(view); out.attachViews(layoutL); if (view.getWidth() > 0 && view.getHeight() > 0) out.setWindowSize(view.getWidth(), view.getHeight()); } catch (Throwable e) { }
         if (!userPaused) player.play(); }
     public static void load(final String url, final String headers, final long startMs) {
-        userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> { lastUrl = url; retries = 0; stalls = 0;
+        userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> { final String copy = force4k ? null : twins.get(url); final String play = copy != null ? copy : url;
+            left4k = copy != null; lost0 = -1; badRounds = 0; checkAt = 0; lastUrl = play; retries = 0; stalls = 0;
             ensure(); if (player == null) return; fresh(); if (player == null) return; /* (the stream before let go off the main thread) */
-            Media m = new Media(vlc, Uri.parse(url));
+            Media m = new Media(vlc, Uri.parse(play));
             swDecode = false; forceHw = false; placeView(); m.setHWDecoderEnabled(true, false);
             m.addOption(":http-user-agent=StremioOrigin/0.1 (Android; phone)");
             m.addOption(":sub-language=none"); m.addOption(":sub-track=-1"); /* no subtitles of its own choosing: the player shows the ones you picked */

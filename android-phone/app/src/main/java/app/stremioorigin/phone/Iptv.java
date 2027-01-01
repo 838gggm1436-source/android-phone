@@ -55,6 +55,14 @@ final class Iptv {
         client = new XtreamClient(server, user, pass); addon = new XtreamAddon(sourceOf(client), hideAdult);
         return addon.start(PORT);
     }
+    /* a live address of this account -> the same channel below 4K, "" when there is none */
+    static String lowerTwin(String url) {
+        XtreamAddon a; synchronized (Iptv.class) { a = addon; }
+        if (a == null || url == null) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/live/[^/]+/[^/]+/([0-9]+)\\.([A-Za-z0-9]+)$").matcher(url);
+        if (!m.find()) return "";
+        try { return a.lowerTwin(m.group(1), m.group(2)); } catch (Exception e) { return ""; }
+    }
     static synchronized int port() { return addon == null ? 0 : addon.port(); }
     static synchronized void stop() { if (addon != null) addon.stop(); addon = null; client = null; }
     static synchronized void refresh() { if (addon != null) addon.refresh(); }

@@ -614,6 +614,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_PLAY: title = T("Playback"); {
       double mb = best_net_mbps(); char cs[120] = ""; if (mb > 0) { char n[16]; snprintf(n, sizeof n, "%.0f", mb); snprintf(cs, sizeof cs, "%s", T1("Your connection: {n} Mbps. Play now starts the best stream", "n", n)); }
       grp(y, 1); sw_row(y, T("Play the best stream automatically"), cs[0] ? cs : T("Chosen by itself when a film starts"), "autoBest", 1); y = grp_end();
+      grp(y, 1); sw_row(y, i18n_rtl() ? "تشغيل 4K دائماً" : "Always play 4K", i18n_rtl() ? "مغلق: يتحول إلى جودة أقل إذا كان الهاتف لا يشغّلها" : "Off: switches to a lower quality when the phone cannot play it", "force4k", 0); y = grp_end();
       y = soft_hint(y, !store_bool("autoBest", 1), T("The app picks the best stream for you, using your languages and your connection."), 0); /* (off: what it would do, briefly) */
       int pv = prev_available() || getenv("SB_PVFAKE"); /* (the seek previews: only where this app carries their decoder) */
       int pvt = pv && store_bool("seekPreviews", 1); /* (its torrent switch: a part of it, opening under it while it is on) */

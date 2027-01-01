@@ -106,6 +106,13 @@ final class XtreamAddon {
         return bulk(series ? serB : vodB, new Fetch<Vid>() { public List<Vid> get() throws Exception { return series ? src.seriesList(null) : src.vodStreams(null); } }, new CatOf<Vid>() { public String of(Vid v) { return v.catId; } }, NEWEST);
     }
 
+    /* the address of the same channel below 4K, "" when there is none (the network may be asked: not on the main thread) */
+    String lowerTwin(String streamId, String ext) throws Exception {
+        List<Ch> all = liveAll().all; List<String> names = new ArrayList<>(all.size()); int self = -1;
+        for (Ch c : all) { if (c.id.equals(streamId)) self = names.size(); names.add(c.name); }
+        int t = self < 0 ? -1 : Quality4k.twin(names, self);
+        return t < 0 ? "" : src.url(all.get(t).id, ext);
+    }
     XtreamAddon(Source src, boolean hideAdult) { this.src = src; this.hideAdult = hideAdult; }
 
     /* starts listening: the preferred port when it is free (the address then stays the same between runs), else any; the port, 0 on failure */

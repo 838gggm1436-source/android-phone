@@ -542,6 +542,7 @@ public class MainActivity extends SDLActivity {
     public static void vSpuDelay(long us) { VideoPlane.spuDelay(us); }
     public static void vUnload() { VideoPlane.unload(); }
     public static void vSetLive(boolean on) { VideoPlane.liveSrc = on; VideoPlane.commentLive(on ? 1 : 0); }
+    public static void vQuality(boolean force4k, boolean rtl) { VideoPlane.quality(force4k, rtl); }
     public static void vSetFilm(int on) { VideoPlane.setFilm(on); }
     public static void vCommentLive(int on) { VideoPlane.commentLive(on); }
     public static void vLiveRejoin() { VideoPlane.liveRejoin(); }
