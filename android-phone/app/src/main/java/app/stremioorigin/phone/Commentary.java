@@ -90,7 +90,7 @@ final class Commentary {
 
     /* a preview taken over by the player as it plays: no load, so the commentary is told here */
     static void onAdopt(boolean live) {
-        liveOpen = live; wanted = liveOpen && !url.isEmpty();
+        liveOpen = live; lastFull = true; wanted = liveOpen && !url.isEmpty();   /* (only the player takes a preview over) */
         pcm(); if (wanted) beginOrKeep(); else stop();
     }
     static String error() { return error; }

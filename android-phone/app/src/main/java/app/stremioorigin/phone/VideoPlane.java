@@ -259,7 +259,9 @@ public final class VideoPlane {
         try { IVLCVout out = player.getVLCVout(); if (out.areViewsAttached()) out.detachViews(); out.setVideoView(view); out.attachViews(layoutL); if (view.getWidth() > 0 && view.getHeight() > 0) out.setWindowSize(view.getWidth(), view.getHeight()); } catch (Throwable e) { }
         if (!userPaused) player.play(); }
     public static void load(final String url, final String headers, final long startMs) {
-        userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0; run(() -> { final String copy = force4k ? null : twins.get(url); final String play = copy != null ? copy : url;
+        userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0;
+        liveSrc = false; liveMark = false;   /* (a new source is not live until video_set_live says so, which comes after this call) */
+        run(() -> { final String copy = force4k ? null : twins.get(url); final String play = copy != null ? copy : url;
             left4k = copy != null; lost0 = -1; badRounds = 0; checkAt = 0; lastUrl = play; retries = 0; stalls = 0;
             ensure(); if (player == null) return; fresh(); if (player == null) return; /* (the stream before let go off the main thread) */
             Media m = new Media(vlc, Uri.parse(play));
@@ -274,7 +276,7 @@ public final class VideoPlane {
             player.setVolume(Math.round(effVol() * 100));
             if (wantFull) full(true); /* (only the player turns the phone: a preview in its box plays as the phone is held) */
             playWhenTurned(System.nanoTime()); /* (the film starts once the phone is sideways and its surface is there: started in the middle of the turn, its output failed on the surface being replaced and the picture stayed black) */
-            Commentary.onVideoLoad(liveSrc || liveMark, film);
+            Commentary.onVideoLoad(liveSrc || liveMark, film || wantFull);   /* (wantFull: the player is open; nothing on the phone calls setFilm) */
         });
     }
     public static void unload() { chMuted = false; Commentary.onVideoUnload(); run(() -> { lastUrl = null; /* (let go: nothing may open it again, not a recovery posted by the release thread, a retry or the surface coming back; it played on, unseen and heard) */ retire(); if (vlc != null && view != null) fresh(); /* (stopped off the main thread; a fresh one waiting) */ live = 0; state = 0; MainActivity.vPipUpdate(); if (view != null) { view.animate().cancel(); view.setTranslationX(0); view.setTranslationY(0); view.setScaleX(1); view.setScaleY(1); } boxed = false; state = 0; live = 0; error = ""; }); } /* (the player turns the screen back when it closes) */
