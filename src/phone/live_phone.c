@@ -251,9 +251,9 @@ static void pg_info(const LiveCh *f, float IX, float y, float IW) { double now =
   const LiveCh *pc = PG.prevSel[0] ? ch_find(PG.prevSel) : NULL; float ny = y, NW = IW - ACTS_W - 24, lh = text_line_height(F_H1 - 4); /* (the words beside the two buttons) */
   for (int w = pc && xf < 1 ? 0 : 1; w < 2; w++) { const LiveCh *c = w ? f : pc; float a = w ? xf : 1 - xf; if (!c || a <= 0.003f) continue; float yy = ny + (w ? 8 * (1 - xf) : -5 * xf);
     float mk = 132, tw = text_width(c->name, F_H1 - 4, 800, -0.6f); if (tw > NW - mk) tw = NW - mk; /* (room kept for the mark after the name) */
-    gfx_opacity_push(a); text_draw(c->name, IX, yy, F_H1 - 4, 800, WHITE_A(255), -0.6f, NW - mk, ALIGN_START);
+    gfx_opacity_push(a); text_draw(c->name, IX, yy, F_H1 - 4, 800, WHITE_A(255), -0.6f, NW - mk, ALIGN_LEFT); /* (IX is the left edge, in Arabic too) */
     if (w) name_mark(IX + tw + 14, yy + lh * 0.52f, k3, st);
-    const char *cat = live_catalog_of(c->id); char cb[96]; text_draw(cat ? short_name(cat, cb, sizeof cb) : "", IX, yy + lh + 4, F_SMALL + 1, 600, TXT2, 0, NW, ALIGN_START); gfx_opacity_pop(); }
+    const char *cat = live_catalog_of(c->id); char cb[96]; text_draw(cat ? short_name(cat, cb, sizeof cb) : "", IX, yy + lh + 4, F_SMALL + 1, 600, TXT2, 0, NW, ALIGN_LEFT); gfx_opacity_pop(); }
   float nh = lh + 4 + text_line_height(F_SMALL + 1);
   acts_row(IX + IW - ACTS_W, ny + nh / 2 - 38, f ? f->id : "", f && live_pinned(f->id)); }
 /* the preview to the whole screen and back (fullK 0 its box, 1 the screen): Play grows it, then the player takes it as

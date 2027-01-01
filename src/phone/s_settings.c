@@ -572,14 +572,13 @@ static float main_list(float y) {
       y += head(y, T("Screens")); grp(y, 2);
       nav_row(y, "st_look", TINT_PURPLE, T("Appearance"), T("Accent colour"), P_LOOK); y += RH;
       { const char *cur = store_get("uiLang", "auto"); nav_row(y, "st_lang", TINT_TEAL, T("Language"), !strcmp(cur, "auto") ? T("Auto") : i18n_lang_name(cur), P_LANG); } y = grp_end();
-      int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Account and system")); grp(y, 1);
+      y += head(y, T("Account and system")); grp(y, 1);
       { const char *av = update_avail(); nav_row(y, "st_about", av ? TINT_GREEN : TINT_GREY, T("About"), av ? T1("Version {v} is available", "v", av) : T("Version, updates, logs and support"), P_ABOUT); if (av) gfx_circle(gx + gw - 26 - 32 - 22, y + RH / 2, 8, RGB(0x34, 0xc7, 0x59)); } /* (a newer version out: its green dot, beside the row that installs it) */
       y = grp_end();
-      { y += head(y, T("Support the project")); grp(y, 2 + sup + gh); /* under About, on the first page, with its own heading */
+      { y += head(y, T("Support the project")); grp(y, 2); /* under About, on the first page, with its own heading */
         act_row(y, "st_link", TINT_BLUE, "Telegram", NULL, url_act, 2); y += RH;
         act_row(y, "st_link", RGB(0x18, 0x77, 0xf2), "Facebook", NULL, url_act, 3); y += RH;
-        if (sup) { act_row(y, "ph_heart", TINT_PINK, T("Support on Ko-fi"), NULL, url_act, 0); y += RH; }
-        if (gh) { act_row(y, "ph_star", TINT_GOLD, T("Star on GitHub"), NULL, url_act, 1); y += RH; } y = grp_end(); }
+        y = grp_end(); }
   return y; }
 /* the first page as a picture under a sub-page being swiped away (nothing in it takes the finger) */
 static int page_parent(int p) { return p == P_SUBS || p == P_AUDIO ? P_PLAY : (p == P_ROWS || p == P_THEME) ? P_LOOK : P_MAIN; } /* Subtitles and Audio live inside Playback */
@@ -741,13 +740,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       act_row(y, "st_update", TINT_BLUE, T("Check for updates"), st == UPD_CHECKING ? T("Checking for updates…") : st == UPD_ERROR ? T("Could not check for updates") : av ? T1("Version {v} is available", "v", av) : st == UPD_NONE ? T("You have the latest version") : "", check_act, 0); y += RH;
       act_row(y, "st_new", TINT_PURPLE, T("What\xe2\x80\x99s new"), T1("Version {v}", "v", update_current()), news_act, 0); y += RH;
       act_row(y, "st_logs", TINT_GREY, T("Share logs"), S.code[0] ? T1("Code {c}: give it with what happened", "c", S.code) : T("Share the code and describe the issue"), logs_act, 0); if (cr) { y += RH; sw_row(y, T("Send crash and device reports"), NULL, "crashReports", 1); } y = grp_end(); /* (one switch, on unless switched off: crash reports and the device reports, the owner, 2026-12-01) */ /* (a build that can send them: only after a crash, sealed, kept 30 days) */
-      { /* the fine print, in short points: what it is, what it is not, TMDB's credit (their logo and their words) */
-        static const char *PTS[] = { "Unofficial client for Stremio addons. Stremio is a trademark of its owner; this app is not affiliated with it.",
-          "This product uses the TMDB API but is not endorsed or certified by TMDB",
-          "It hosts, stores and shares no films or series: it plays what your addons return." };
-        float tx = PAD + 34, tw = SB_W - 2 * PAD - 44;
-        for (int i = 0; i < 3; i++) { gfx_circle(PAD + 16, y + 15, 3.5f, TXT3); int nl = text_draw_wrapped(T(PTS[i]), tx, y, tw, 4, F_SMALL - 1, 500, TXT3, 0, ALIGN_START, 28); y += nl * 28 + 14; }
-        y += 90; }
+      y += 90;
       break; }
   }  *titleOut = title; return y; }
 static Scroll sb; static int sbWas, sbGo, sbLanded; static float sbX; /* sb: a swipe back on a sub-page (its pos goes negative as the finger moves right); Back runs the same slide */

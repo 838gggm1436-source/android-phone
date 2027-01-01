@@ -79,7 +79,14 @@ public final class VideoPlane {
                 case MediaPlayer.Event.Playing: state = 2; MainActivity.vPipUpdate(); if (spuWanted == -2 && player.getSpuTrack() != -1) player.setSpuTrack(-1); break;
                 case MediaPlayer.Event.Paused: state = 3; MainActivity.vPipUpdate(); break;
                 case MediaPlayer.Event.Buffering: buffering = ev.getBuffering(); if (evPic) { if (buffering < 100f) { if (evBufAt == 0) evBufAt = System.nanoTime(); } else if (evBufAt != 0) { long w = (System.nanoTime() - evBufAt) / 1000000; evBufAt = 0; if (w >= 500) { ev("waited " + w + " ms at " + pos / 1000 + " s"); if (!userPaused && (liveSrc || liveMark)) AutoSync.onChannelStall(w); } } } break; /* it says this all the time while playing: a real wait is the time not moving (the native side sees it) */
-                case MediaPlayer.Event.EndReached: ev("end at " + pos / 1000 + " s of " + dur / 1000 + " s"); state = 5; break;
+                case MediaPlayer.Event.EndReached: ev("end at " + pos / 1000 + " s of " + dur / 1000 + " s");
+                    /* a film whose connection was cut also "ends": far from its length, it is opened again from there, never taken as watched */
+                    if (!liveSrc && !liveMark && lastUrl != null && dur > 0 && (pos > 0 ? pos : cutAt) < dur - 90000) {
+                        final long at = pos > 0 ? pos : cutAt; if (at > cutAt + 60000) cuts = 0; cutAt = at;
+                        if (cuts < 3) { cuts++; state = 4; ev("cut at " + at + " ms: again (" + cuts + ")"); ui.postDelayed(() -> reopen(at), 1000); }
+                        else { state = 6; error = "VLC_ERROR"; } }
+                    else state = 5;
+                    break;
                 case MediaPlayer.Event.EncounteredError: /* a connection dropped mid-film: twice again from where it was, then the player hears it */
                     if (live == 1 && pos > 0 && retries < 2 && lastUrl != null) { retries++; final long at = pos; ui.postDelayed(() -> reopen(at), 600); ev("dropped at " + at + " ms: again (" + retries + ")"); }
                     else { state = 6; error = "VLC_ERROR"; ev("error at " + pos / 1000 + " s (libVLC gives no code)"); } break;
@@ -168,6 +175,24 @@ public final class VideoPlane {
             lost0 = st.lostPictures; shown0 = st.displayedPictures;
         } catch (Throwable e) { }
     }
+    /* the other way a phone fails at 4K: no freeze and no error, only a picture every few seconds. Counted by the wall
+       clock (the stream's own clock may stand still then): under 12 new pictures a second, two 5 s rounds in a row. */
+    private static long rateAt; private static int rateShown, rateDecoded, slowRounds;
+    private static void slow4k(MediaPlayer mp) {
+        if (force4k || left4k || vw < 3000 || !(liveSrc || liveMark) || state != 2 || userPaused || view == null || view.getWindowVisibility() != View.VISIBLE) { rateAt = 0; slowRounds = 0; return; }
+        long now = System.nanoTime(); if (rateAt != 0 && now - rateAt < 5000000000L) return;
+        try {
+            org.videolan.libvlc.interfaces.IMedia m = mp.getMedia(); if (m == null) return;
+            org.videolan.libvlc.interfaces.IMedia.Stats st = m.getStats(); m.release(); if (st == null) return;
+            int shown = st.displayedPictures - rateShown, decoded = st.decodedVideo - rateDecoded;
+            if (rateAt != 0 && shown >= 0 && decoded >= 0) {
+                double secs = (now - rateAt) / 1e9, rate = Math.min(shown, decoded) / secs;
+                ev("4K rate: " + Math.round(shown / secs) + " shown, " + Math.round(decoded / secs) + " decoded a second, " + st.lostPictures + " lost so far");
+                slowRounds = rate < 12 ? slowRounds + 1 : 0;
+                if (slowRounds >= 2) { leave4k("too few pictures"); return; } }
+            rateAt = now; rateShown = st.displayedPictures; rateDecoded = st.decodedVideo;
+        } catch (Throwable e) { }
+    }
     private static void leave4k(String why) {
         if (force4k || left4k || lastUrl == null) return; left4k = true; final String url = lastUrl; ev("4K left: " + why);
         Thread t = new Thread(() -> { final String twin = Iptv.lowerTwin(url); ui.post(() -> {
@@ -203,6 +228,7 @@ public final class VideoPlane {
     private static final Runnable pictureWatch = new Runnable() { public void run() {
         MediaPlayer mp = player; if (mp == null) return;
         watch4k(mp);
+        slow4k(mp);
         try { boolean fileNow = lastUrl != null && lastUrl.startsWith("file:"); if (state == 2 && live == 1 && (vw > 0 || hasVideo())) { /* (a film with a picture: its size known or not, a missing output is the case to catch) */ /* (playing only: 3 is paused, never "stuck") */ org.videolan.libvlc.interfaces.IMedia m = mp.getMedia(); /* (paused is not watched: its time stands still on purpose) */ if (m != null) { org.videolan.libvlc.interfaces.IMedia.Stats st = m.getStats(); m.release();
               if (st != null) { long t = mp.getTime();
                 boolean local = lastUrl != null && lastUrl.startsWith("file:"); long nowN = System.nanoTime();
@@ -243,6 +269,7 @@ public final class VideoPlane {
           if (c.contains("mpeg-4 video") || c.contains("xvid") || c.contains("divx") || c.contains("h263") || c.contains("h.263") || c.contains("wmv") || c.contains("windows media video") || c.contains("vc-1") || c.contains("mpeg-1/2 video") || c.contains("mpeg-2 video")) return true; } } } finally { m.release(); } } catch (Throwable e) { } return false; }
     public static void liveRejoin() { run(() -> { if (player != null && lastUrl != null) { userPaused = false; open(lastUrl, 0); } }); } /* a live broadcast after a pause: opened again, at the live edge */
     static volatile boolean liveSrc; /* a live broadcast: opened again, it joins it where it is now */
+    private static long cutAt; private static int cuts; /* where a film was last cut short, and how often around there */
     private static void reopen(long atMs) { if (player == null || lastUrl == null) return; int spu = spuWanted; open(lastUrl, liveSrc ? 0 : atMs); if (spu != -2) { spuWanted = spu; } }
     private static void open(String url, long startMs) {
         Media m = new Media(vlc, Uri.parse(url)); m.setHWDecoderEnabled(!swDecode, forceHw && !swDecode); if (url.startsWith("file:")) m.addOption(":file-caching=150");
@@ -262,7 +289,7 @@ public final class VideoPlane {
         userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0;
         liveSrc = false; liveMark = false;   /* (a new source is not live until video_set_live says so, which comes after this call) */
         run(() -> { final String copy = force4k ? null : twins.get(url); final String play = copy != null ? copy : url;
-            left4k = copy != null; lost0 = -1; badRounds = 0; checkAt = 0; lastUrl = play; retries = 0; stalls = 0;
+            left4k = copy != null; rateAt = 0; slowRounds = 0; lost0 = -1; badRounds = 0; checkAt = 0; lastUrl = play; retries = 0; stalls = 0; cutAt = 0; cuts = 0;
             ensure(); if (player == null) return; fresh(); if (player == null) return; /* (the stream before let go off the main thread) */
             Media m = new Media(vlc, Uri.parse(play));
             swDecode = false; forceHw = false; placeView(); m.setHWDecoderEnabled(true, false);
