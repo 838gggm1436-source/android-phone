@@ -594,4 +594,5 @@ void phone_backspace(void) {
   if (sOpen) { if (Q.q[0]) { ted_backspace(q_ed()); Q.typedAt = app_now(); Q.asked = 0; Q.sugAsked = 0; } return; }
   if (SCR == SCR_LOGIN) ted_backspace(g_ed());
   if (SCR == SCR_IPTV) iptvScreen.text("\b");
+  if (SCR == SCR_IPTVTAB) { extern Screen iptvTabScreen; iptvTabScreen.text("\b"); }
 }

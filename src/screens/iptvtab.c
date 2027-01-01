@@ -28,6 +28,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#ifdef SB_PHONE
+#include "phone/phone.h"
+extern void (*phKeyboardGone)(void);
+#endif
 
 #define NTYPE 3                       /* Live TV only: films and series are not offered in this fork */
 #define MAXKEEP 3000                 /* titles kept of one catalog (the rest: Search) */
@@ -72,7 +76,11 @@ static int ncat(void) { return Z.nd[Z.type]; }
 #define LROWS 12
 #define LRH 72.0f
 #define LTOP 188.0f
+#ifdef SB_PHONE
+static int classic(void) { return 0; }   /* the phone and tablet have one touch layout */
+#else
 static int classic(void) { return Z.type == 0 && !strcmp(store_get("tvLayout", "grid"), "list"); }
+#endif
 #define NV (Z.nv)
 #define VIT(i) (Z.items.items[Z.view[(i)]])
 static float col_x(int c) { float x = MARGIN + c * geo()->step; return app_rtl() ? SB_W - x - geo()->w : x; }
@@ -168,8 +176,9 @@ static void choose_cat(int c) { if (c == Z.sel[Z.type] && (Z.have || Z.loading) 
 static void later_type(int t) { Z.pendType = t; Z.pendCat = -1; Z.pendAt = app_now() + 0.3; }
 static void later_cat(int c) { Z.pendCat = c; Z.pendType = -1; Z.pendAt = app_now() + 0.3; }
 void iptvtab_from_bar(void) { Z.zone = 0; Z.bi = Z.type; Z.ci = Z.sel[Z.type]; paint(); } /* (no type buttons any more: the catalog chips, or the grid when there is one catalog) */
+static void kb_show(int on);
 static void enter(const void *p) {
-  (void)p; if (Z.kb) SDL_StopTextInput(); Z.kb = 0; defs_load(); int first = !Z.built; Z.built = 1; Z.pendType = Z.pendCat = -1;
+  (void)p; if (Z.kb) kb_show(0); Z.kb = 0; defs_load(); int first = !Z.built; Z.built = 1; Z.pendType = Z.pendCat = -1;
   if (first) { for (int i = 0; i < 6; i++) Z.cnt[i] = -1; { int c[6]; if (iptv_configured() && iptv_plat_counts(c)) for (int i = 0; i < 6; i++) Z.cnt[i] = c[i]; } Z.type = 0; for (int t = 0; t < NTYPE; t++) if (Z.nd[t]) { Z.type = t; break; } Z.zone = 0; Z.bi = Z.type; Z.ci = Z.sel[Z.type]; }
   bg_clear(); if (first || !Z.have) request(); else timer_start(&Z.gridIn, 0.3f);
   chips_layout(); tween_set(&Z.chipX, 0); paint(); tween_set(&Z.gridY, Z.gridY.to);
@@ -183,10 +192,16 @@ static void search_go(void) {   /* the typing rested: no words, the catalog agai
   Z.sPend = 0; char url[700];
   if (!Z.q[0] || !type_ready() || !search_url(url, sizeof url, Z.q)) { if (Z.sMode) { Z.sMode = 0; request(); } return; }
   Z.sMode = 1; Z.gen++; Z.loading = 1; Z.failed = 0; sb_catalog_url(url, TY[Z.type], MAXTITLES, on_catalog, (void *)(uintptr_t)Z.gen); }
-__attribute__((unused)) static void kb_open(void) { Z.kb = 1; Z.zone = 3; SDL_StartTextInput(); }   /* the system keyboard: the one the viewer chose, as in Search */
-static void kb_close(void) { if (Z.kb) SDL_StopTextInput(); Z.kb = 0; Z.zone = Z.nv ? 2 : 0; if (!Z.zone) Z.bi = NTYPE; }
+#ifdef SB_PHONE
+static void kb_gone(void) { Z.kb = 0; Z.zone = Z.nv ? 2 : 0; }
+static void kb_show(int on) { if (on) phKeyboardGone = kb_gone; phone_keyboard(on); }
+#else
+static void kb_show(int on) { if (on) SDL_StartTextInput(); else SDL_StopTextInput(); }
+#endif
+__attribute__((unused)) static void kb_open(void) { Z.kb = 1; Z.zone = 3; kb_show(1); }   /* the system keyboard: the one the viewer chose, as in Search */
+static void kb_close(void) { if (Z.kb) kb_show(0); Z.kb = 0; Z.zone = Z.nv ? 2 : 0; if (!Z.zone) Z.bi = NTYPE; }
 static void search_open(void) { Z.pendType = Z.pendCat = -1; if (Z.type != 0) choose_type(0); if (ncat()) kb_open(); } /* channels only */
-static void leave(void) { if (Z.zone == 3) Z.zone = 0; ce_close(&CE); GM.mode = GM.holding = 0; if (Z.kb) { SDL_StopTextInput(); Z.kb = 0; } }
+static void leave(void) { if (Z.zone == 3) Z.zone = 0; ce_close(&CE); GM.mode = GM.holding = 0; if (Z.kb) { kb_show(0); Z.kb = 0; } }
 static void text(const char *u) {   /* what the system keyboard types: the words of the search ("\b" a backspace) */
   if (!Z.kb || !u) return; size_t n = strlen(Z.q);
   if (!strcmp(u, "\b")) { while (n && ((unsigned char)Z.q[n - 1] & 0xc0) == 0x80) n--; if (n) n--; Z.q[n] = 0; }
@@ -262,6 +277,9 @@ static int key(int k) {
 }
 static void groups_menu(void) { static CatalogDef *d; static const char *nm[GM_MAX]; if (!d) d = malloc(sizeof *d * MAXC); if (!d || Z.ci >= ncat()) return;
   gm_type = Z.type; int n = sb_iptv_defs(TY[Z.type], d, MAXC - 1); if (n > GM_MAX) n = GM_MAX; for (int i = 0; i < n; i++) nm[i] = d[i].title; gm_open(&GM, nm, n, Z.defs[Z.type][Z.ci].title); GM.editable = Z.type == 0 && Z.ci == FAV; }
+#ifdef SB_PHONE
+static Scroll gridSv, chipSv, sideSv;   /* the finger: channels, categories in a row (phone), categories in a column (tablet) */
+#endif
 static void tick(float dt) {
   if (GM.holding) { if (Z.zone != 1 || topNav.active) GM.holding = 0;
     else if (!app_ok_down()) { GM.holding = 0; if (classic()) key_classic(K_RIGHT); else key(K_DOWN); }
@@ -280,6 +298,9 @@ static void tick(float dt) {
         request(); Z.idx = i < Z.nv ? i : (Z.nv ? Z.nv - 1 : 0); for (int j = 0; j < Z.nv; j++) if (!strcmp(VIT(j).id, id)) { Z.idx = j; break; }
         if (Z.zone == 2 && !Z.nv) Z.zone = 1; paint(); } } }
   { int want = Z.zone == 2 && !topNav.active ? Z.idx : -1; if (want != focusAt) { focusAt = want; tween_set(&focusT, 0); tween_to(&focusT, 1, 0.18f, EASE_OUT); } }
+#ifdef SB_PHONE
+  scroll_tick(&gridSv); scroll_tick(&chipSv); scroll_tick(&sideSv);
+#endif
   tween_tick(&focusT, dt); tween_tick(&Z.chipX, dt); tween_tick(&Z.gridY, dt); timer_tick(&Z.gridIn, dt); nudge_tick(&Z.nudge, dt);
 }
 /* the pointer */
@@ -341,7 +362,76 @@ static void draw_classic(void) {
     if (!failed) ph_picture(t, ix, y + (h - s) / 2, s, s, 8, WHITE_A(255)); else { gfx_rrect(ix, y + (h - s) / 2, s, s, 8, RGBA(58, 52, 82, 255)); text_draw("TV", ix + s / 2, y + h / 2 - text_line_height(20) / 2.0f, 20, 700, WHITE_A(220), 0, 0, ALIGN_CENTER); }
     text_draw(it->name, rtl ? ix - 24 : ix + s + 24, y + h / 2 - text_line_height(26) / 2.0f, 26, f ? 700 : 500, tc, 0, lw - 112 - s - 48, al); }
 }
+#ifdef SB_PHONE
+/* phone and tablet: as many columns as fit; a wide screen has the categories down one side, else a row over the channels */
+static void ph_label(const char *t, float x, float y, float w, float h, int px, int on, int align) {
+  sel_box(x, y, w, h, 20, 0, on);
+  text_draw(t, align == ALIGN_CENTER ? x + w / 2 : align == ALIGN_RIGHT ? x + w - 22 : x + 22, y + h / 2 - text_line_height(px) / 2.0f, px, on ? 700 : 500, on ? TXT : TXT2, 0, w - 36, align);
+}
+static void ph_card(const Item *it, float x, float y, float w, float h) {
+  int live = Z.type == 0; const char *src = live && it->logo[0] ? it->logo : it->poster;
+  if (live) {
+    gfx_rrect(x, y, w, h, 20, WHITE_A(ph_pressed(x, y, w, h) ? 52 : 22));
+    float s = fminf(h - 84, w - 32); int is = (int)s;
+    GLuint t = src[0] ? img_get_shaped(src, is, is, 10, 0) : 0; int bad = !t && (!src[0] || img_shaped_failed(src, is, is, 10, 0));
+    if (!bad) ph_picture(t, x + (w - s) / 2, y + 14, s, s, 10, WHITE_A(255)); else card_standin(it, x + (w - s) / 2, y + 14, s, s, 10, 0, 0);
+    text_draw_wrapped(it->name, x + w / 2, y + 14 + s + 10, w - 16, 2, F_SMALL, 600, TXT, 0, ALIGN_CENTER, 25);
+  } else {
+    float ph = h - 44; GLuint t = src[0] ? img_get_shaped(src, (int)w, (int)ph, 16, 0) : 0; int bad = !t && (!src[0] || img_shaped_failed(src, (int)w, (int)ph, 16, 0));
+    if (!bad) ph_picture(t, x, y, w, ph, 16, WHITE_A(255)); else card_standin(it, x, y, w, ph, 16, 0, 0);
+    text_draw(it->name, x + w / 2, y + ph + 10, F_SMALL, 600, TXT, 0, w, ALIGN_CENTER);
+  }
+}
+static void draw_phone(void) {
+  int rtl = app_rtl(), wide = SB_W >= 1100, start = rtl ? ALIGN_RIGHT : ALIGN_LEFT;
+  float W = SB_W - 2 * PAD, y = INS_T + 20, bottom = INS_B + BAR_H + 24;
+  static unsigned shown; unsigned now = (unsigned)Z.type * 100000u + (unsigned)Z.sel[Z.type] * 2u + (unsigned)Z.sMode;
+  if (now != shown) { shown = now; gridSv.pos = gridSv.vel = 0; }   /* another list: from its top */
+  gfx_rect(0, 0, SB_W, SB_H, PAGE | 0xff000000u);
+  { char sl[64]; if (Z.kb) snprintf(sl, sizeof sl, "%s_", Z.q); else snprintf(sl, sizeof sl, "%s", Z.sMode && Z.q[0] ? Z.q : T("Search"));
+    float sw = wide ? 420 : W - 160, sx = rtl ? PAD : SB_W - PAD - sw;
+    text_draw("IPTV", rtl ? SB_W - PAD : PAD, y + 12, F_H1, 800, TXT, 0, 150, start);
+    if (Z.type == 0) { hit_add(sx, y, sw, 76, btn_focus, search_act, NTYPE, 0); ph_label(sl, sx, y, sw, 76, F_BODY, Z.kb || Z.sMode, start); } }
+  y += 92;
+  { float tw = (fminf(W, 760) - 2 * 12) / NTYPE, x0 = (SB_W - fminf(W, 760)) / 2;
+    for (int i = 0; i < NTYPE; i++) { float x = x0 + (rtl ? NTYPE - 1 - i : i) * (tw + 12); hit_add(x, y, tw, 68, btn_focus, btn_act, i, 0); ph_label(T(TY_LB[i]), x, y, tw, 68, F_BODY, Z.type == i, ALIGN_CENTER); } }
+  y += 84;
+  float gx = PAD, gw = W;
+  if (ncat() && (Z.layType != Z.type || Z.layN != ncat())) chips_layout();
+  if (ncat() && wide) {
+    float sw = 320, sx = rtl ? SB_W - PAD - sw : PAD, view = SB_H - y - bottom, maxS = ncat() * 84.0f - view;
+    sideSv.max = maxS > 0 ? maxS : 0; gw = W - sw - 20; gx = rtl ? PAD : PAD + sw + 20;
+    gfx_clip_push(sx, y, sw, SB_H - y); ph_drag(sx, y, sw, SB_H - y, &sideSv, 1);
+    for (int i = 0; i < ncat(); i++) { float cy = y + i * 84.0f - sideSv.pos; if (cy + 72 < y || cy > SB_H) continue;
+      hit_add(sx, cy, sw, 72, chip_focus, chip_act, i, 0); ph_label(Z.defs[Z.type][i].title, sx, cy, sw, 72, F_BODY, Z.sel[Z.type] == i, start); }
+    gfx_clip_pop();
+  } else if (ncat()) {
+    float all = Z.cx[ncat()] + 2 * PAD, maxS = all - SB_W; chipSv.max = maxS > 0 ? maxS : 0;
+    ph_drag(0, y, SB_W, 68, &chipSv, 0);
+    for (int i = 0; i < ncat(); i++) { float w = chip_w(i), l = PAD + Z.cx[i] - (rtl ? -chipSv.pos : chipSv.pos), x = rtl ? SB_W - (PAD + Z.cx[i]) - w + chipSv.pos : l; if (x > SB_W || x + w < 0) continue;
+      hit_add(x, y, w, 68, chip_focus, chip_act, i, 0); ph_label(Z.defs[Z.type][i].title, x, y, w, 68, 24, Z.sel[Z.type] == i, ALIGN_CENTER); }
+    y += 84;
+  }
+  const char *msg = !ncat() ? (iptv_configured() ? T("Nothing here yet") : T("No IPTV account yet.")) : !type_ready() ? T("Downloading your list\xe2\x80\xa6") : Z.loading ? T("Loading\xe2\x80\xa6") : Z.failed ? T("The server did not answer.")
+    : ((Z.items.n && !Z.nv) || (Z.sMode && !Z.items.n)) ? T("No channel matches your search.") : !Z.items.n ? T("This catalog is empty.") : NULL;
+  if (msg) { text_draw_wrapped(msg, gx + gw / 2, y + 60, gw - 32, 3, F_H2, 600, TXT2, 0, ALIGN_CENTER, 42); gm_draw(&GM); ce_draw(&CE); return; }
+  int cols = (int)((gw + 16) / 226); if (cols < 3) cols = 3; if (cols > 8) cols = 8;
+  float cw = (gw - (cols - 1) * 16) / cols, ch = Z.type ? cw * 1.5f + 44 : 196, step = ch + 16;
+  int rows = (Z.nv + cols - 1) / cols; float view = SB_H - y, maxS = rows * step - view + bottom; gridSv.max = maxS > 0 ? maxS : 0;
+  gfx_clip_push(gx, y, gw, view); ph_drag(gx, y, gw, view, &gridSv, 1);
+  int r0 = (int)(gridSv.pos / step); if (r0 < 0) r0 = 0;
+  for (int r = r0; r < rows; r++) { float cy = y + r * step - gridSv.pos; if (cy > SB_H) break;
+    for (int c = 0; c < cols; c++) { int i = r * cols + c; if (i >= Z.nv) break; float x = gx + (rtl ? cols - 1 - c : c) * (cw + 16);
+      hit_add(x, cy, cw, ch, card_focus, NULL, i, 0); ph_card(&VIT(i), x, cy, cw, ch); } }
+  gfx_clip_pop();
+  if (Z.more && !Z.paging && app_now() >= Z.pageAt && Z.have && !Z.sMode && !Z.q[0] && (r0 + (int)(view / step) + 3) * cols >= Z.nv) page_more();
+  gm_draw(&GM); ce_draw(&CE);
+}
+#endif
 static void draw(void) {
+#ifdef SB_PHONE
+  draw_phone(); return;
+#endif
   int rtl = app_rtl(); int al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; float hx = rtl ? SB_W - 48 : 48;
   if (glass_look()) { gfx_rect(0, 0, SB_W, SB_H, RGBA(5, 5, 7, 255)); gfx_alpha_tex(gfx_radial_tex(), -SB_W * 0.25f, -SB_H * 0.6f, SB_W * 1.5f, SB_H * 1.3f, WHITE_A(20)); }
   else gfx_rect(0, 0, SB_W, SB_H, RGBA(12, 11, 17, 235));
@@ -394,6 +484,9 @@ static void draw(void) {
   gm_draw(&GM); ce_draw(&CE);
 }
 static int origin(float *x, float *y) {
+#ifdef SB_PHONE
+  (void)x; (void)y; return 0;
+#endif
   if (classic() || Z.zone != 2 || !Z.nv || Z.kb || topNav.active) return 0; const Geo *g = geo(); int c = Z.idx % g->cols, r = Z.idx / g->cols;
   *x = col_x(c) + g->w / 2; *y = GRID_TOP + 20 + r * g->rowh + Z.gridY.v + g->h / 2; return 1;
 }
