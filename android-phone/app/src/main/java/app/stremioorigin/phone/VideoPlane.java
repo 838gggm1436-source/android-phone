@@ -81,8 +81,8 @@ public final class VideoPlane {
                 case MediaPlayer.Event.Buffering: buffering = ev.getBuffering(); if (evPic) { if (buffering < 100f) { if (evBufAt == 0) evBufAt = System.nanoTime(); } else if (evBufAt != 0) { long w = (System.nanoTime() - evBufAt) / 1000000; evBufAt = 0; if (w >= 500) { ev("waited " + w + " ms at " + pos / 1000 + " s"); if (!userPaused && (liveSrc || liveMark)) AutoSync.onChannelStall(w); } } } break; /* it says this all the time while playing: a real wait is the time not moving (the native side sees it) */
                 case MediaPlayer.Event.EndReached: ev("end at " + pos / 1000 + " s of " + dur / 1000 + " s");
                     /* a film whose connection was cut also "ends": far from its length, it is opened again from there, never taken as watched */
-                    if (!liveSrc && !liveMark && lastUrl != null && dur > 0 && (pos > 0 ? pos : cutAt) < dur - 90000) {
-                        final long at = pos > 0 ? pos : cutAt; if (at > cutAt + 60000) cuts = 0; cutAt = at;
+                    if (!liveSrc && !liveMark && lastUrl != null && dur > 0 && aim() < dur - 90000) {
+                        final long at = aim(); soughtAt = 0; if (at > cutAt + 60000) cuts = 0; cutAt = at;
                         if (cuts < 3) { cuts++; state = 4; ev("cut at " + at + " ms: again (" + cuts + ")"); ui.postDelayed(() -> reopen(at), 1000); }
                         else { state = 6; error = "VLC_ERROR"; } }
                     else state = 5;
@@ -269,6 +269,8 @@ public final class VideoPlane {
           if (c.contains("mpeg-4 video") || c.contains("xvid") || c.contains("divx") || c.contains("h263") || c.contains("h.263") || c.contains("wmv") || c.contains("windows media video") || c.contains("vc-1") || c.contains("mpeg-1/2 video") || c.contains("mpeg-2 video")) return true; } } } finally { m.release(); } } catch (Throwable e) { } return false; }
     public static void liveRejoin() { run(() -> { if (player != null && lastUrl != null) { userPaused = false; open(lastUrl, 0); } }); } /* a live broadcast after a pause: opened again, at the live edge */
     static volatile boolean liveSrc; /* a live broadcast: opened again, it joins it where it is now */
+    private static long sought, soughtAt; /* the last seek: a seek that fails may "end" the film with its clock at the very end */
+    private static long aim() { return soughtAt != 0 && System.nanoTime() - soughtAt < 20000000000L ? sought : pos > 0 ? pos : cutAt; }
     private static long cutAt; private static int cuts; /* where a film was last cut short, and how often around there */
     private static void reopen(long atMs) { if (player == null || lastUrl == null) return; int spu = spuWanted; open(lastUrl, liveSrc ? 0 : atMs); if (spu != -2) { spuWanted = spu; } }
     private static void open(String url, long startMs) {
@@ -289,7 +291,7 @@ public final class VideoPlane {
         userPaused = false; evOpenAt = System.nanoTime(); evPic = false; evBufAt = 0;
         liveSrc = false; liveMark = false;   /* (a new source is not live until video_set_live says so, which comes after this call) */
         run(() -> { final String copy = force4k ? null : twins.get(url); final String play = copy != null ? copy : url;
-            left4k = copy != null; rateAt = 0; slowRounds = 0; lost0 = -1; badRounds = 0; checkAt = 0; lastUrl = play; retries = 0; stalls = 0; cutAt = 0; cuts = 0;
+            left4k = copy != null; rateAt = 0; slowRounds = 0; lost0 = -1; badRounds = 0; checkAt = 0; lastUrl = play; retries = 0; stalls = 0; cutAt = 0; cuts = 0; soughtAt = 0;
             ensure(); if (player == null) return; fresh(); if (player == null) return; /* (the stream before let go off the main thread) */
             Media m = new Media(vlc, Uri.parse(play));
             swDecode = false; forceHw = false; placeView(); m.setHWDecoderEnabled(true, false);
@@ -317,7 +319,7 @@ public final class VideoPlane {
     private static final Runnable seekGo = () -> { long t = seekWant; seekWant = -1; if (player == null || t < 0) return; long now = System.nanoTime(); dispN = -1;
         if (now - preciseAt < 400000000L) { player.setTime(t, true); settleTo = t; ui.removeCallbacks(seekSettle); ui.postDelayed(seekSettle, 450); } /* precise seeks spaced out: in a storm of them, quick ones, then the exact one */
         else { player.setTime(t, false); preciseAt = now; } };
-    public static void seek(final long ms) { run(() -> { if (player == null) return; boolean local = lastUrl != null && lastUrl.startsWith("file:"); pos = ms; posAt = System.nanoTime(); dispN = -1;
+    public static void seek(final long ms) { run(() -> { if (player == null) return; boolean local = lastUrl != null && lastUrl.startsWith("file:"); sought = ms; soughtAt = System.nanoTime(); pos = ms; posAt = System.nanoTime(); dispN = -1;
         if (local) { ui.removeCallbacks(seekGo); ui.removeCallbacks(seekSettle); seekWant = -1; settleTo = -1; player.setTime(ms, true); preciseAt = System.nanoTime(); } else player.setTime(ms); }); } /* (a file on the phone: at once, to the nearest key picture: the picture there straight away) */
     public static void volume(final float v) { volTarget = Math.max(0f, Math.min(2f, v)); applyVolume(); }
     public static void rate(final float r) { run(() -> { if (player != null) player.setRate(r); }); }
