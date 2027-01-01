@@ -197,7 +197,7 @@ int iptv_comment_on(void) { return !strcmp(store_get("commOn", "false"), "true")
 int iptv_comment_state(void) { return iptv_comment_on() ? iptv_plat_comment_state() : 0; }
 int iptv_comment_shift(void) { iptv_sync_state(NULL, NULL, 0); return num("commShift", 0, 0, 120000); }   /* (a finished Auto-Sync is kept first) */
 void iptv_comment_apply(void) {
-  iptv_plat_comment_set(iptv_comment_on() ? store_get("commUrl", "") : "", iptv_comment_shift(), num("commOrig", 15, 0, 100), num("commVol", 100, 0, 100)); }
+  iptv_plat_comment_set(iptv_comment_on() ? store_get("commUrl", "") : "", iptv_comment_shift(), 0, 100); }
 void iptv_comment_toggle(void) { store_set("commOn", iptv_comment_on() ? "false" : "true"); iptv_comment_apply(); }
 void iptv_comment_set_shift(int ms) { char b[16]; if (ms < 0) ms = 0; if (ms > 120000) ms = 120000; snprintf(b, sizeof b, "%d", ms); store_set("commShift", b); iptv_plat_comment_delay(ms); }
 int iptv_comment_selected(void) { const char *u = store_get("commUrl", ""); if (!u[0]) return -1; for (int i = 0; i < LST.n; i++) if (!strcmp(LST.url[i], u)) return i; return -1; }

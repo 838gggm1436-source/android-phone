@@ -161,6 +161,7 @@ public final class VideoPlane {
                 if (st.displayedPictures != dispN) { dispN = st.displayedPictures; dispPos = t; dispAt = System.nanoTime(); if (System.nanoTime() - fixAt > 8000000000L) freezeFixes = 0; }
                 else if (t - dispPos > 1500) { long now = System.nanoTime(); dispPos = t;
                   if (vouts == 0) { freezeFixes = 0; fixAt = now; recover("no video output"); } /* (nothing to show it on: a nudge would not help) */
+                  else if (!local && vw >= 3000) { dispAt = System.nanoTime(); } /* (a live 4K stream: a seek or a reopen only stops the picture again) */
                   else if (freezeFixes == 0) { freezeFixes = 1; fixAt = now; android.util.Log.i("StremioOrigin", "[video] picture frozen at " + t + " ms, the clock going on: set going again"); mp.setTime(t, false); }
                   else { freezeFixes = 0; fixAt = now; recover("picture still frozen"); } } } } }
           else dispN = -1; } catch (Throwable e) { }
@@ -196,7 +197,7 @@ public final class VideoPlane {
     private static void open(String url, long startMs) {
         Media m = new Media(vlc, Uri.parse(url)); m.setHWDecoderEnabled(!swDecode, false); if (url.startsWith("file:")) m.addOption(":file-caching=150");
         m.addOption(":http-user-agent=StremioOrigin/0.1 (Android; phone)"); m.addOption(":sub-language=none"); m.addOption(":sub-track=-1");
-        m.addOption(":http-reconnect"); if (startMs > 0) m.addOption(":start-time=" + (startMs / 1000.0));
+        m.addOption(":http-reconnect"); if (!url.startsWith("file:")) m.addOption(":network-caching=3000"); if (startMs > 0) m.addOption(":start-time=" + (startMs / 1000.0));
         fresh(); if (player == null) { m.release(); return; } player.setMedia(m); m.release(); player.play();
     }
     /* play once the screen is sideways with its surface ready (at most 1.5 s, then at once whatever it is): the output
@@ -214,7 +215,7 @@ public final class VideoPlane {
             swDecode = false; placeView(); m.setHWDecoderEnabled(true, false);
             m.addOption(":http-user-agent=StremioOrigin/0.1 (Android; phone)");
             m.addOption(":sub-language=none"); m.addOption(":sub-track=-1"); /* no subtitles of its own choosing: the player shows the ones you picked */
-            if (url.startsWith("file:")) { m.addOption(":file-caching=150"); } /* a file on the phone: a small read-ahead, seeks resolve at once */
+            if (url.startsWith("file:")) { m.addOption(":file-caching=150"); } else { m.addOption(":network-caching=3000"); } /* a file on the phone: a small read-ahead, seeks resolve at once */
             if (startMs > 0) m.addOption(":start-time=" + (startMs / 1000.0));
             player.setMedia(m); m.release();
             error = ""; live = 0; vw = vh = 0; sarN = sarD = 1; pinchK = -1; pos = startMs; dur = 0; posAt = 0; buffering = 0; state = 1; spuWanted = -2; recoveries = 0; vouts = 0;

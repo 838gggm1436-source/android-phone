@@ -103,6 +103,7 @@ static int visible(int r) {
 #ifdef SB_PHONE
   if (r == R_PHONE || r == R_LPHONE) return 0;   /* (this is the phone) */
 #endif
+  if (r == R_FIND || r == R_ORIG || r == R_VOL || r == R_ON) return 0;   /* (fixed, or chosen inside the player) */
   if (r == R_KB) return 0; if (r == R_ADD) return iptv_configured(); if (r == R_SWITCH) return acct_n() >= 2 || (acct_n() >= 1 && !iptv_configured()); if (r == R_HOME) return iptv_configured(); if (r == R_PICK || r == R_SHIFT) return 0; if (r == R_NMOVIE || r == R_NSERIES) return iptv_configured(); if (r == R_FORGET || r == R_NLIVE || r == R_UPDATE) return iptv_configured(); if (IS_LI(r)) return r - R_LI0 < iptv_lists_n(); if (r == R_FIND || r == R_PICK) return iptv_list_n() > 0 || store_get("commUrl", "")[0]; return 1; }
 static int num(const char *k, int def) { const char *v = store_get(k, ""); return v[0] ? atoi(v) : def; }
 static void put_num(const char *k, int v) { char b[16]; snprintf(b, sizeof b, "%d", v); store_set(k, b); }

@@ -185,7 +185,8 @@ static void a_panel(int kind, int b) { (void)b; if (panel == kind) { a_back(0, 0
   { void ph_live_panel_state(int on); void ph_live_panel_open(Scroll *list); ph_live_panel_state(kind == 9); if (kind == 9) ph_live_panel_open(&panV); }
   tween_to(&panA, 1, 0.36f, EASE_WEB); keep(); }
 static void a_chmute(int a, int b) { (void)a; (void)b; iptv_comment_mute_toggle(); pplat_haptic(); keep(); }
-static void a_comm_toggle(int a, int b) { (void)a; (void)b; iptv_comment_toggle(); pplat_haptic(); keep(); }
+static void a_comm_stop(int a, int b) { (void)a; (void)b; iptv_comment_choose(-1); pplat_haptic(); keep(); }
+static void a_comm_pick(int i, int b) { (void)b; iptv_comment_choose(i); pplat_haptic(); keep(); }
 static void a_comm_nudge(int d, int b) { (void)b; iptv_comment_nudge(d); pplat_haptic(); keep(); }
 static void a_comm_sync(int a, int b) { (void)a; (void)b; int ms = 0; char why[64] = ""; if (iptv_sync_state(&ms, why, sizeof why) == 1) iptv_sync_cancel(); else iptv_sync_start(); pplat_haptic(); keep(); }
 static void a_comm_open(int a, int b) { (void)a; (void)b; app_go(SCR_IPTV, NULL, 0); }
@@ -453,7 +454,7 @@ static void panel_draw(void) {
     int ms = 0; char why[64] = ""; int sst = iptv_sync_state(&ms, why, sizeof why);
     char nm[160] = ""; int sel = iptv_comment_selected(); if (sel >= 0) snprintf(nm, sizeof nm, "%s", iptv_list_name(sel));
     char sh[64]; snprintf(sh, sizeof sh, "%.1f s", iptv_comment_shift() / 1000.0f);
-    y += row_item(x, y, w, T("Commentary"), nm[0] ? nm : T("Off"), on ? (st == 2 ? T("Playing") : st == 3 ? T("Failed") : T("Starting…")) : T("Off"), on, 0, a_comm_toggle, 0, 0);
+    if (on) y += row_item(x, y, w, i18n_rtl() ? "إيقاف التعليق" : "Stop commentary", nm[0] ? nm : NULL, st == 2 ? T("Playing") : st == 3 ? T("Failed") : T("Starting…"), 0, 0, a_comm_stop, 0, 0);
     y += row_item(x, y, w, T("Mute channel"), NULL, muted ? T("On") : T("Off"), muted, 0, a_chmute, 0, 0);
     /* shift step buttons: -5s, -0.5s, +0.5s, +5s */
     { static const int DS[4] = { -5000, -500, 500, 5000 }; static const char *DL[4] = { "-5s", "-0.5s", "+0.5s", "+5s" };
@@ -473,6 +474,9 @@ static void panel_draw(void) {
       if (on || bm > 0 || fm > 0) { char buf[120]; snprintf(buf, sizeof buf, "Buffer: %.1fs  ·  Delay RAM: %.1f / %.1fs", bm / 1000.0f, fm / 1000.0f, tm / 1000.0f);
         text_draw(buf, x + 20, y + 18, 22, 500, WHITE_A(160), 0, w - 40, ALIGN_START); y += 54; } }
     y += 8;
+    { int cnt = iptv_list_n(); const float rh = 102;   /* one row each; only those in sight are drawn (a list can be thousands long) */
+      for (int i = 0; i < cnt; i++) { if (y + rh < lt || y > lt + lh) { y += rh; continue; }
+        int cur = on && i == sel; y += row_item(x, y, w, iptv_list_name(i), NULL, NULL, cur, 0, a_comm_pick, i, 0); } }
     y += row_item(x, y, w, T("IPTV & Commentary"), T("Manage lists & streams"), NULL, 0, 0, a_comm_open, 0, 0);
     panV.max = y + panV.pos - (lt + lh) + 20; hcY0 = -1e9f; hcY1 = 1e9f; gfx_clip_pop();
     gfx_opacity_pop(); gfx_clip_pop(); gfx_opacity_pop(); gfx_scale_pop(); gfx_offset_pop(); return; }
